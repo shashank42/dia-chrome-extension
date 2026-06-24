@@ -13,3 +13,9 @@ backend/dia.db
 backend/dia.db-wal
 backend/dia.db-shm
 backend/deploy/secrets.env
+
+# Never commit real env files anywhere — keep only the *.example templates
+.env
+*.env
+!*.env.example
+!**/*.env.example
