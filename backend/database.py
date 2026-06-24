@@ -117,6 +117,15 @@ CREATE TABLE IF NOT EXISTS digests (
     UNIQUE(user_id, cover_date)
 );
 CREATE INDEX IF NOT EXISTS idx_digests_user ON digests(user_id, cover_date);
+
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT,
+    device_id TEXT,
+    rating INTEGER,
+    text TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 

@@ -11,9 +11,48 @@ const welcome = document.getElementById("welcome");
 let currentContext = null;
 let currentPageUrl = null;
 let currentPageTitle = null;
-let conversationHistory = [];
+let convo = [];  // rich chat log: {role:"user", text, context} | {role:"assistant", content}
 let isStreaming = false;
-let sessionId = (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : "sess_" + Date.now();
+
+function newSessionId() {
+  return (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : "sess_" + Date.now();
+}
+let sessionId = newSessionId();
+
+// Build OpenAI-style messages for the API from the rich chat log.
+function apiMessages() {
+  return convo.map((e) =>
+    e.role === "user"
+      ? { role: "user", content: e.context
+            ? `[Highlighted text from the page]:\n"${e.context}"\n\n${e.text}`
+            : e.text }
+      : { role: "assistant", content: e.content }
+  );
+}
+
+// Persist the conversation so it survives closing/reopening the side panel.
+function persistConvo() {
+  try { chrome.storage.local.set({ dia_convo: { convo, sessionId } }); } catch (_) {}
+}
+
+function restoreConvo() {
+  return new Promise((resolve) => {
+    try {
+      chrome.storage.local.get({ dia_convo: null }, (res) => {
+        const saved = res && res.dia_convo;
+        if (saved && Array.isArray(saved.convo) && saved.convo.length) {
+          convo = saved.convo;
+          if (saved.sessionId) sessionId = saved.sessionId;
+          for (const e of convo) {
+            if (e.role === "user") addMessage("user", e.text, e.context || null);
+            else addMessage("assistant", e.content);
+          }
+        }
+        resolve();
+      });
+    } catch (_) { resolve(); }
+  });
+}
 
 // Best-effort source page for the daily digest: the page where the user
 // highlighted, falling back to the active tab.
@@ -251,17 +290,19 @@ async function streamLLM(messages, systemPrompt, opts) {
       Analytics.track("answer_received", {
         response_chars: fullText.length,
         latency_ms: Date.now() - startedAt,
-        turns: conversationHistory.length,
+        turns: convo.length,
       });
     }
 
-    conversationHistory.push({ role: "assistant", content: fullText });
+    convo.push({ role: "assistant", content: fullText });
+    persistConvo();
     refreshAccount();
   } catch (err) {
     msgDiv.remove();
     if (err && err.paywall) {
       // Free tier exhausted — restore the unsent turn and show the paywall.
-      conversationHistory.pop();
+      convo.pop();
+      persistConvo();
       Analytics.track("paywall_shown", { reason: "free_limit", info: err.info || {} });
       showPaywall();
     } else {
@@ -284,30 +325,27 @@ async function sendMessage() {
   if (!text || isStreaming) return;
 
   const contextSnippet = currentContext;
-  let userContent = text;
-
-  if (contextSnippet) {
-    userContent = `[Highlighted text from the page]:\n"${contextSnippet}"\n\n${text}`;
-  }
 
   addMessage("user", text, contextSnippet);
   chatInput.value = "";
   autoResize();
   hideContext();
+  clearDraft();
 
   Analytics.track("query_sent", {
     has_highlight: !!contextSnippet,
     chars: text.length,
-    turn_index: conversationHistory.length,
+    turn_index: convo.length,
   });
 
-  conversationHistory.push({ role: "user", content: userContent });
+  convo.push({ role: "user", text, context: contextSnippet || null });
+  persistConvo();
 
   const settings = await getSettings();
   const systemPrompt = settings.systemPrompt || DEFAULT_SETTINGS.systemPrompt;
   const pageInfo = await getPageInfo();
 
-  await streamLLM(conversationHistory, systemPrompt, {
+  await streamLLM(apiMessages(), systemPrompt, {
     sessionId,
     pageUrl: pageInfo.url,
     pageTitle: pageInfo.title,
@@ -332,23 +370,59 @@ function autoResize() {
   chatInput.scrollTop = chatInput.scrollHeight;
 }
 
-chatInput.addEventListener("input", autoResize);
+// --- Draft (unsent text + pending context) persistence ---
+
+let draftTimer = null;
+function saveDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    try { chrome.storage.local.set({ dia_draft: { text: chatInput.value, context: currentContext } }); } catch (_) {}
+  }, 250);
+}
+function clearDraft() {
+  try { chrome.storage.local.remove("dia_draft"); } catch (_) {}
+}
+function restoreDraft() {
+  return new Promise((resolve) => {
+    try {
+      chrome.storage.local.get({ dia_draft: null }, (res) => {
+        const d = res && res.dia_draft;
+        if (d) {
+          if (d.text) { chatInput.value = d.text; autoResize(); }
+          if (d.context) showContext(d.context);
+        }
+        resolve();
+      });
+    } catch (_) { resolve(); }
+  });
+}
+
+chatInput.addEventListener("input", () => { autoResize(); saveDraft(); });
 
 // --- Clear conversation ---
 
-clearBtn.addEventListener("click", () => {
-  Analytics.track("conversation_cleared", { turns: conversationHistory.length });
-  conversationHistory = [];
+function doClear() {
+  Analytics.track("conversation_cleared", { turns: convo.length });
+  convo = [];
+  sessionId = newSessionId();
   currentContext = null;
   currentPageUrl = null;
   currentPageTitle = null;
-  sessionId = (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : "sess_" + Date.now();
+  chatInput.value = "";
+  autoResize();
+  try { chrome.storage.local.remove(["dia_convo", "dia_draft"]); } catch (_) {}
   contextChip.classList.add("hidden");
   chatArea.innerHTML = "";
   if (welcome) {
     welcome.style.display = "";
     chatArea.appendChild(welcome);
   }
+}
+
+clearBtn.addEventListener("click", () => {
+  // Nothing to clear? do nothing. Otherwise confirm (it's permanent — no history).
+  if (!convo.length && !chatInput.value.trim() && !currentContext) return;
+  show(document.getElementById("clear-modal"));
 });
 
 // --- Settings ---
@@ -370,6 +444,7 @@ chrome.runtime.onMessage.addListener((message) => {
       currentPageTitle = message.pageTitle || null;
     }
     showContext(message.text);
+    saveDraft();
     // Don't wipe whatever the user has already typed when they select new text.
     autoResize();
     chatInput.focus();
@@ -548,6 +623,76 @@ paywallUpgradeBtn?.addEventListener("click", () => {
 });
 paywallSigninBtn?.addEventListener("click", () => { hide(paywallModal); openAuth(); });
 
+// --- Confirm clear ---
+document.getElementById("clear-confirm-btn")?.addEventListener("click", () => {
+  doClear();
+  hide(document.getElementById("clear-modal"));
+});
+
+// --- Feedback ---
+const STORE_REVIEW_URL = "https://chromewebstore.google.com/detail/dia/fdoppidgmelimkkapkkjppgfjgolccda/reviews";
+const feedbackBtn = document.getElementById("feedback-btn");
+const feedbackModal = document.getElementById("feedback-modal");
+const feedbackStars = document.getElementById("feedback-stars");
+const feedbackText = document.getElementById("feedback-text");
+const feedbackSendBtn = document.getElementById("feedback-send-btn");
+const feedbackStatus = document.getElementById("feedback-status");
+const feedbackThanks = document.getElementById("feedback-thanks");
+const feedbackRateBtn = document.getElementById("feedback-rate-btn");
+let feedbackRating = 0;
+
+function paintStars() {
+  feedbackStars.querySelectorAll(".star").forEach((b) => {
+    b.classList.toggle("filled", Number(b.dataset.val) <= feedbackRating);
+  });
+}
+
+feedbackStars?.querySelectorAll(".star").forEach((b) => {
+  b.addEventListener("click", () => { feedbackRating = Number(b.dataset.val); paintStars(); });
+});
+
+feedbackBtn?.addEventListener("click", () => {
+  feedbackRating = 0; paintStars();
+  feedbackText.value = "";
+  feedbackStatus.textContent = "";
+  hide(feedbackThanks);
+  feedbackStars.style.display = "";
+  feedbackText.style.display = "";
+  feedbackSendBtn.style.display = "";
+  Analytics.track("feedback_opened");
+  show(feedbackModal);
+});
+
+feedbackSendBtn?.addEventListener("click", async () => {
+  const text = feedbackText.value.trim();
+  if (!feedbackRating && !text) { feedbackStatus.textContent = "Add a rating or a note first."; return; }
+  feedbackSendBtn.disabled = true;
+  feedbackStatus.textContent = "Sending…";
+  const ok = await DiaAPI.sendFeedback(feedbackRating, text);
+  feedbackSendBtn.disabled = false;
+  if (!ok) { feedbackStatus.textContent = "Couldn't send — please try again."; return; }
+  Analytics.track("feedback_submitted", { rating: feedbackRating, has_text: !!text });
+  if (feedbackRating === 5) {
+    // Loved it → ask for a store rating.
+    feedbackStars.style.display = "none";
+    feedbackText.style.display = "none";
+    feedbackSendBtn.style.display = "none";
+    feedbackStatus.textContent = "";
+    show(feedbackThanks);
+  } else {
+    feedbackStatus.textContent = "Thanks for the feedback! 🙏";
+    setTimeout(() => hide(feedbackModal), 1300);
+  }
+});
+
+feedbackRateBtn?.addEventListener("click", () => {
+  Analytics.track("store_rating_clicked");
+  const url = STORE_REVIEW_URL;
+  if (chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
+  else window.open(url, "_blank");
+  hide(feedbackModal);
+});
+
 // Generic modal dismiss (overlay click + [data-close] buttons)
 document.querySelectorAll(".modal-overlay").forEach((overlay) => {
   overlay.addEventListener("click", (e) => { if (e.target === overlay) hide(overlay); });
@@ -565,3 +710,7 @@ document.addEventListener("visibilitychange", () => {
 
 Analytics.track("app_opened");
 refreshAccount();
+
+// Restore the in-progress conversation + draft so closing/reopening the panel
+// (or it reloading) continues the same chat instead of starting fresh.
+restoreConvo().then(restoreDraft);

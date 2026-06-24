@@ -68,8 +68,8 @@ def _openrouter(prompt: str) -> str:
     return ""
 
 
-def summarize_day(sessions: list[dict]) -> tuple[str, list[dict]]:
-    """One LLM call → (overall_summary, [{title, summary} per session])."""
+def summarize_day(sessions: list[dict]) -> tuple[str, list[dict], str]:
+    """One LLM call → (overall_summary, [{title, summary} per session], subject)."""
     blocks = []
     for i, s in enumerate(sessions):
         lines = [f"{m['role'].upper()}: {m['content'][:1200]}" for m in s["messages"][:40]]
@@ -78,7 +78,9 @@ def summarize_day(sessions: list[dict]) -> tuple[str, list[dict]]:
     prompt = (
         "You are creating a daily reading digest for a user of a reading-lookup tool. "
         "Return ONLY JSON of the form "
-        '{"overall": "<2-3 sentence summary of the day\'s themes>", '
+        '{"subject": "<a 4-7 word email subject describing what the user looked up '
+        "today; convey the actual topics, sentence case, no date, no quotes>\", "
+        '"overall": "<2-3 sentence summary of the day\'s themes>", '
         '"sessions": [{"title": "<3-6 word title>", "summary": "<1-2 sentence summary>"}]} '
         "with exactly one sessions entry per conversation, in order. "
         f"Conversations:\n\n{transcript}"
@@ -88,7 +90,11 @@ def summarize_day(sessions: list[dict]) -> tuple[str, list[dict]]:
         data = json.loads(_extract_json(raw))
     except Exception:
         data = {}
-    return (data.get("overall") or "").strip(), (data.get("sessions") or [])
+    return (
+        (data.get("overall") or "").strip(),
+        (data.get("sessions") or []),
+        (data.get("subject") or "").strip().strip('"')[:80],
+    )
 
 
 # ---------- rendering ----------
@@ -211,9 +217,10 @@ def send_welcome_digest(email: str) -> None:
             (u["id"], (now - timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")),
         ).fetchall()
         sessions = _group_rows(rows)
-        overall, meta = summarize_day(sessions) if sessions else ("", [])
+        overall, meta, subject = summarize_day(sessions) if sessions else ("", [], "")
         html = render_email(now.date().isoformat(), overall, sessions, meta, welcome=True)
-        send_email(u["email"], "Welcome to Dia 👋", html)
+        subj = f"Welcome to Dia 👋 — {subject}" if subject else "Welcome to Dia 👋"
+        send_email(u["email"], subj, html)
         log.info("welcome digest sent to %s (%d conversations)", email, len(sessions))
     finally:
         conn.close()
@@ -251,9 +258,9 @@ def process_user(conn, user, cover_date: str, utc_start: str, utc_end: str, forc
         return "empty"
 
     sessions = _group_rows(rows)
-    overall, meta = summarize_day(sessions)
+    overall, meta, subject = summarize_day(sessions)
     html = render_email(cover_date, overall, sessions, meta)
-    send_email(user["email"], f"Your Dia digest — {cover_date}", html)
+    send_email(user["email"], f"Your Dia digest — {subject or cover_date}", html)
     conn.execute(
         "INSERT OR REPLACE INTO digests (user_id, cover_date, summary, html) VALUES (?, ?, ?, ?)",
         (user["id"], cover_date, overall, html),

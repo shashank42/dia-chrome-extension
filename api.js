@@ -73,6 +73,25 @@
     return resp.json(); // { id, email, plan, free_used, free_limit, free_remaining }
   }
 
+  async function getStats() {
+    try {
+      const resp = await fetch(API_BASE + "/api/stats", { headers: await authHeaders() });
+      if (!resp.ok) return null;
+      return resp.json(); // { lookups, tokens, days_active, streak, member_since, plan }
+    } catch (_) { return null; }
+  }
+
+  async function sendFeedback(rating, text) {
+    try {
+      const resp = await fetch(API_BASE + "/api/feedback", {
+        method: "POST",
+        headers: await authHeaders(),
+        body: JSON.stringify({ rating: rating || null, text: text || null }),
+      });
+      return resp.ok;
+    } catch (_) { return false; }
+  }
+
   async function logout() { await clearToken(); }
 
   function getTimezone() {
@@ -128,6 +147,6 @@
   window.DiaAPI = {
     API_BASE, LANDING,
     getDeviceId, getToken, setToken, clearToken,
-    sendCode, verifyCode, getMe, logout, chat, openCheckout, checkoutUrl,
+    sendCode, verifyCode, getMe, getStats, sendFeedback, logout, chat, openCheckout, checkoutUrl,
   };
 })();

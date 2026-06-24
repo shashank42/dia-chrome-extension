@@ -124,3 +124,69 @@ input::placeholder, textarea::placeholder {
 .status.visible {
   opacity: 1;
 }
+
+/* --- Stats --- */
+#stats-section { margin-bottom: 36px; }
+
+.section-title {
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
+  margin: 4px 0 14px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 12px;
+}
+
+.stat-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(108, 140, 255, 0.09), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 18px;
+  overflow: hidden;
+}
+
+.stat-card.streak {
+  background: linear-gradient(180deg, rgba(255, 120, 60, 0.16), var(--surface));
+  border-color: rgba(255, 140, 80, 0.28);
+}
+
+.stat-emoji { font-size: 22px; line-height: 1; }
+
+.stat-num {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.6px;
+  margin-top: 10px;
+}
+
+.stat-label {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.stats-meta {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 14px;
+}
+
+.stats-empty {
+  grid-column: 1 / -1;
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  padding: 22px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}

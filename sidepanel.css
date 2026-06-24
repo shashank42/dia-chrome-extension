@@ -508,6 +508,41 @@ footer {
 
 .modal-close:hover { color: var(--text); }
 
+/* Header now holds only actions — the app name/icon lives in Chrome's panel bar */
+header { justify-content: flex-end; }
+
+/* Danger / destructive button */
+.btn-danger {
+  background: var(--danger);
+  color: #fff;
+  border: none;
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.1s;
+}
+.btn-danger:hover { opacity: 0.9; }
+.btn-danger:active { transform: scale(0.98); }
+
+/* Feedback star rating */
+.stars { display: flex; gap: 6px; margin: 2px 0; }
+.star {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 30px;
+  line-height: 1;
+  padding: 0;
+  color: var(--border-strong);
+  transition: color 0.12s, transform 0.08s;
+}
+.star:hover { transform: scale(1.12); }
+.star.filled { color: #ffb302; }
+
+#feedback-text { resize: vertical; min-height: 72px; line-height: 1.5; }
+
 /* ---------- Scrollbar ---------- */
 ::-webkit-scrollbar { width: 7px; }
 ::-webkit-scrollbar-track { background: transparent; }
