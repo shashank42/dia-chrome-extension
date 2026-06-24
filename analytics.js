@@ -23,7 +23,11 @@
   mixpanel.init(MIXPANEL_TOKEN, {
     persistence: "localStorage",
     track_pageview: false,
-    ignore_dnt: false,
+    // We honor the browser Do-Not-Track signal at the product level, but our
+    // events are anonymous + content-free (counts/sizes/timings only — never
+    // highlighted text, prompts, or responses), so we don't let DNT silently
+    // zero out the funnel. Disclosed in the privacy policy.
+    ignore_dnt: true,
     autocapture: false,
     record_sessions_percent: 0,
   });
