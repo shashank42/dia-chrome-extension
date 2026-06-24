@@ -7,7 +7,7 @@ function relay(message) {
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({
     id: "ask-dia",
-    title: "Ask Dia about \"%s\"",
+    title: "Look up \"%s\" with Dia",
     contexts: ["selection"]
   });
 });

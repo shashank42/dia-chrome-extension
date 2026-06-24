@@ -1,0 +1,119 @@
+// api.js — Dia backend client shared by the side panel and options page.
+// Loaded before analytics.js and sidepanel.js. Exposes window.DiaAPI.
+
+(function () {
+  const API_BASE = "https://www.naturaldevs.com/dia-api";
+  const LANDING = "https://www.naturaldevs.com/dia-reader/";
+
+  function storageGet(keys) {
+    return new Promise((resolve) => chrome.storage.local.get(keys, resolve));
+  }
+  function storageSet(obj) {
+    return new Promise((resolve) => chrome.storage.local.set(obj, resolve));
+  }
+
+  let _deviceIdPromise = null;
+  function getDeviceId() {
+    // Memoized + atomic-enough get-or-create so the side panel and analytics
+    // share one stable id (also the free-tier abuse key on the server).
+    if (_deviceIdPromise) return _deviceIdPromise;
+    _deviceIdPromise = (async () => {
+      const { dia_device_id } = await storageGet({ dia_device_id: null });
+      if (dia_device_id) return dia_device_id;
+      const id = (self.crypto && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : "dev_" + Math.random().toString(36).slice(2) + Date.now().toString(36);
+      await storageSet({ dia_device_id: id });
+      return id;
+    })();
+    return _deviceIdPromise;
+  }
+
+  async function getToken() {
+    const { dia_token } = await storageGet({ dia_token: null });
+    return dia_token || null;
+  }
+  async function setToken(t) { await storageSet({ dia_token: t }); }
+  async function clearToken() { await storageSet({ dia_token: null }); }
+
+  async function authHeaders(extra) {
+    const headers = Object.assign({ "Content-Type": "application/json" }, extra || {});
+    headers["X-Device-Id"] = await getDeviceId();
+    const token = await getToken();
+    if (token) headers["Authorization"] = "Bearer " + token;
+    return headers;
+  }
+
+  async function sendCode(email) {
+    const resp = await fetch(API_BASE + "/auth/send-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    if (!resp.ok) throw new Error("Could not send code. Check the email and try again.");
+    return resp.json();
+  }
+
+  async function verifyCode(email, code) {
+    const deviceId = await getDeviceId();
+    const resp = await fetch(API_BASE + "/auth/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, code, device_id: deviceId }),
+    });
+    if (!resp.ok) throw new Error("Invalid or expired code.");
+    const data = await resp.json();
+    if (data.token) await setToken(data.token);
+    return data; // { token, user: {...} }
+  }
+
+  async function getMe() {
+    const resp = await fetch(API_BASE + "/auth/me", { headers: await authHeaders() });
+    if (!resp.ok) return null;
+    return resp.json(); // { id, email, plan, free_used, free_limit, free_remaining }
+  }
+
+  async function logout() { await clearToken(); }
+
+  // POST a conversation and return the raw streaming Response.
+  // Throws { paywall: true, ... } when the free tier is exhausted (HTTP 402).
+  async function chat(messages, systemPrompt) {
+    const resp = await fetch(API_BASE + "/api/chat", {
+      method: "POST",
+      headers: await authHeaders(),
+      body: JSON.stringify({ messages, system_prompt: systemPrompt }),
+    });
+    if (resp.status === 402) {
+      const info = await resp.json().catch(() => ({}));
+      const err = new Error(info.message || "Free queries used up.");
+      err.paywall = true;
+      err.info = info;
+      throw err;
+    }
+    if (!resp.ok) {
+      const txt = await resp.text().catch(() => "");
+      throw new Error(`Server error ${resp.status}. ${txt.slice(0, 160)}`);
+    }
+    return resp;
+  }
+
+  function checkoutUrl(email, uid) {
+    const params = new URLSearchParams();
+    params.set("checkout", "1");
+    if (email) params.set("email", email);
+    if (uid) params.set("uid", uid);
+    return LANDING + "#" + params.toString();
+  }
+
+  function openCheckout(email, uid) {
+    const url = checkoutUrl(email, uid);
+    if (chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
+    else window.open(url, "_blank");
+  }
+
+  window.DiaAPI = {
+    API_BASE, LANDING,
+    getDeviceId, getToken, setToken, clearToken,
+    sendCode, verifyCode, getMe, logout, chat, openCheckout, checkoutUrl,
+  };
+})();

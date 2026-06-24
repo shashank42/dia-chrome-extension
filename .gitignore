@@ -2,3 +2,14 @@
 *.zip
 .cursor/
 agent-transcripts/
+
+# Backend
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/*.pyc
+backend/.env
+backend/dia.db
+backend/dia.db-wal
+backend/dia.db-shm
+backend/deploy/secrets.env

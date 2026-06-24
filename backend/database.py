@@ -1,0 +1,114 @@
+"""SQLite (aiosqlite) persistence for the Dia backend.
+
+Slim schema lifted from superlawyer: users, auth_codes, subscriptions,
+usage_daily — plus two Dia-specific tables: free_usage (lifetime free-query
+gating per device/user) and llm_usage (per-request token + spend ledger).
+"""
+
+import aiosqlite
+
+from config import settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT UNIQUE,
+    email_verified INTEGER NOT NULL DEFAULT 0,
+    device_id TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS auth_codes (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    code TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_auth_codes_email ON auth_codes(email);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    paddle_subscription_id TEXT UNIQUE,
+    paddle_customer_id TEXT,
+    status TEXT NOT NULL DEFAULT 'none',
+    plan TEXT,
+    price_id TEXT,
+    current_period_end TEXT,
+    trial_end TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id);
+
+CREATE TABLE IF NOT EXISTS usage_daily (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    date TEXT NOT NULL,
+    queries INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(user_id, date)
+);
+
+-- Lifetime free-query counter. ``subject`` is "device:<id>" or "user:<id>".
+-- A request's effective free usage is the MAX across its device + user
+-- subjects, so neither clearing local storage nor signing in resets it
+-- (signing in instead carries forward whichever count is higher).
+CREATE TABLE IF NOT EXISTS free_usage (
+    subject TEXT PRIMARY KEY,
+    count INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Per-IP daily counter — abuse backstop against device_id rotation.
+CREATE TABLE IF NOT EXISTS ip_daily (
+    ip TEXT NOT NULL,
+    date TEXT NOT NULL,
+    count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (ip, date)
+);
+
+-- Per-request token + spend ledger for actual cost accounting.
+CREATE TABLE IF NOT EXISTS llm_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts TEXT NOT NULL DEFAULT (datetime('now')),
+    user_id TEXT,
+    device_id TEXT,
+    model TEXT,
+    input_tokens INTEGER NOT NULL DEFAULT 0,
+    output_tokens INTEGER NOT NULL DEFAULT 0,
+    cached_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0.0,
+    plan TEXT,
+    status TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_llm_usage_user ON llm_usage(user_id);
+CREATE INDEX IF NOT EXISTS idx_llm_usage_ts ON llm_usage(ts);
+"""
+
+
+async def init_db() -> None:
+    async with aiosqlite.connect(settings.db_path) as db:
+        await db.execute("PRAGMA journal_mode=WAL;")
+        await db.executescript(SCHEMA)
+        # Idempotent migration: add auth_codes.attempts to pre-existing DBs.
+        cursor = await db.execute("PRAGMA table_info(auth_codes)")
+        cols = {row[1] for row in await cursor.fetchall()}
+        if "attempts" not in cols:
+            await db.execute("ALTER TABLE auth_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+        await db.commit()
+
+
+async def get_db() -> aiosqlite.Connection:
+    # Autocommit (isolation_level=None) so we can drive explicit BEGIN IMMEDIATE
+    # transactions for the atomic free-query reservation; busy_timeout makes
+    # concurrent writers wait for the lock instead of erroring.
+    db = await aiosqlite.connect(settings.db_path, isolation_level=None)
+    db.row_factory = aiosqlite.Row
+    await db.execute("PRAGMA foreign_keys=ON;")
+    await db.execute("PRAGMA busy_timeout=5000;")
+    return db

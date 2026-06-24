@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Dia",
-  "version": "1.0.2",
-  "description": "Select & directly start typing — no extra clicks. Ultra-smooth UX vs AI Browsers (e.g. Dia Browser). LLM side panel; your API key.",
+  "version": "1.1.0",
+  "description": "Highlight any text to instantly look up its meaning — definitions, context, and plain-language explanations, right in a side panel.",
   "permissions": [
     "activeTab",
     "sidePanel",

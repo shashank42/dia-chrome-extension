@@ -11,7 +11,10 @@
   <header>
     <h1>Dia</h1>
     <div class="header-actions">
-      <button id="clear-btn" title="Clear conversation">
+      <button id="account-btn" title="Sign in">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+      </button>
+      <button id="clear-btn" title="Clear">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
       </button>
       <button id="settings-btn" title="Settings">
@@ -25,7 +28,8 @@
       <div class="welcome-icon">
         <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       </div>
-      <p>Highlight text on any page to start a conversation.</p>
+      <p>Highlight text on any page to look up its meaning.</p>
+      <p id="pdf-hint" class="welcome-pdf-hint">On PDFs: select text, then right-click → <strong>Look up with Dia</strong>.</p>
     </div>
   </main>
 
@@ -41,15 +45,55 @@
       <button id="context-dismiss" title="Dismiss">&times;</button>
     </div>
     <div class="input-row">
-      <textarea id="chat-input" placeholder="Ask another question…" rows="1"></textarea>
+      <textarea id="chat-input" placeholder="Look something up…" rows="1"></textarea>
       <button id="send-btn" title="Send">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M3.478 2.404a.75.75 0 0 0-.926.941l2.432 7.905H13.5a.75.75 0 0 1 0 1.5H4.984l-2.432 7.905a.75.75 0 0 0 .926.94 60.519 60.519 0 0 0 18.445-8.986.75.75 0 0 0 0-1.218A60.517 60.517 0 0 0 3.478 2.404Z"/></svg>
       </button>
     </div>
   </footer>
 
+  <!-- Auth modal -->
+  <div id="auth-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="auth-modal" title="Close">&times;</button>
+      <h2>Sign in to Dia</h2>
+      <p class="modal-sub">We'll email you a one-time code. No password needed.</p>
+      <input type="email" id="auth-email" class="modal-input" placeholder="you@example.com" autocomplete="email">
+      <button id="auth-send-btn" class="btn-primary modal-btn">Send code</button>
+      <div id="auth-code-row" class="hidden">
+        <input type="text" id="auth-code" class="modal-input" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code">
+        <button id="auth-verify-btn" class="btn-primary modal-btn">Verify & sign in</button>
+      </div>
+      <div id="auth-status" class="modal-status"></div>
+    </div>
+  </div>
+
+  <!-- Paywall modal -->
+  <div id="paywall-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="paywall-modal" title="Close">&times;</button>
+      <h2>You're out of free lookups</h2>
+      <p class="modal-sub">Upgrade to Dia Pro for unlimited lookups.</p>
+      <button id="paywall-upgrade-btn" class="btn-primary modal-btn">Upgrade to Pro</button>
+      <button id="paywall-signin-btn" class="btn-ghost modal-btn">Already paid? Sign in</button>
+    </div>
+  </div>
+
+  <!-- Account modal -->
+  <div id="account-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="account-modal" title="Close">&times;</button>
+      <h2>Your account</h2>
+      <p class="modal-sub"><span id="account-email"></span> · <strong id="account-plan"></strong></p>
+      <button id="account-upgrade-btn" class="btn-primary modal-btn">Upgrade to Pro</button>
+      <button id="account-logout-btn" class="btn-ghost modal-btn">Sign out</button>
+    </div>
+  </div>
+
   <script src="lib/katex.min.js"></script>
   <script src="lib/marked.min.js"></script>
+  <script src="api.js"></script>
+  <script src="analytics.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

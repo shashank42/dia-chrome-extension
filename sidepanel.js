@@ -13,11 +13,7 @@ let conversationHistory = [];
 let isStreaming = false;
 
 const DEFAULT_SETTINGS = {
-  provider: "gemini",
-  apiKey: "",
-  baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-  model: "gemini-3-flash-preview",
-  systemPrompt: "You are Dia, a helpful reading assistant. The user highlights text on web pages and asks you questions about it. Be concise, accurate, and helpful. If the user provides highlighted text as context, reference it directly in your answers."
+  systemPrompt: "You are Dia, a reading companion. The user highlights text on web pages to understand it. Explain meanings, define terms, and clarify passages in clear, plain language. Be concise and accurate, and reference the highlighted text directly."
 };
 
 async function getSettings() {
@@ -192,45 +188,16 @@ contextDismiss.addEventListener("click", hideContext);
 
 // --- LLM Streaming ---
 
-async function streamLLM(messages) {
-  const settings = await getSettings();
-
-  if (!settings.apiKey && settings.provider !== "ollama") {
-    addErrorMessage("No API key configured. Click the gear icon to add one.");
-    return;
-  }
-
-  let baseUrl = settings.baseUrl.replace(/\/+$/, "");
-  const url = `${baseUrl}/v1/chat/completions`;
-
-  const headers = { "Content-Type": "application/json" };
-  if (settings.apiKey) {
-    headers["Authorization"] = `Bearer ${settings.apiKey}`;
-  }
-
-  const body = {
-    model: settings.model,
-    messages,
-    stream: true
-  };
-
+async function streamLLM(messages, systemPrompt) {
   isStreaming = true;
   sendBtn.disabled = true;
 
   const msgDiv = createStreamingMessage();
   let fullText = "";
+  const startedAt = Date.now();
 
   try {
-    const resp = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body)
-    });
-
-    if (!resp.ok) {
-      const errText = await resp.text();
-      throw new Error(`API error ${resp.status}: ${errText.slice(0, 200)}`);
-    }
+    const resp = await DiaAPI.chat(messages, systemPrompt);
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
@@ -264,12 +231,32 @@ async function streamLLM(messages) {
     if (!fullText) {
       msgDiv.remove();
       addErrorMessage("No response received from the model.");
+      Analytics.track("query_failed", { reason: "empty_response" });
+    } else {
+      // Value moment: the user received an answer from Dia.
+      Analytics.track("answer_received", {
+        response_chars: fullText.length,
+        latency_ms: Date.now() - startedAt,
+        turns: conversationHistory.length,
+      });
     }
 
     conversationHistory.push({ role: "assistant", content: fullText });
+    refreshAccount();
   } catch (err) {
     msgDiv.remove();
-    addErrorMessage(err.message);
+    if (err && err.paywall) {
+      // Free tier exhausted — restore the unsent turn and show the paywall.
+      conversationHistory.pop();
+      Analytics.track("paywall_shown", { reason: "free_limit", info: err.info || {} });
+      showPaywall();
+    } else {
+      addErrorMessage(err.message);
+      Analytics.track("query_failed", {
+        reason: "request_error",
+        latency_ms: Date.now() - startedAt,
+      });
+    }
   } finally {
     isStreaming = false;
     sendBtn.disabled = false;
@@ -294,15 +281,18 @@ async function sendMessage() {
   autoResize();
   hideContext();
 
+  Analytics.track("query_sent", {
+    has_highlight: !!contextSnippet,
+    chars: text.length,
+    turn_index: conversationHistory.length,
+  });
+
   conversationHistory.push({ role: "user", content: userContent });
 
   const settings = await getSettings();
-  const messages = [
-    { role: "system", content: settings.systemPrompt || DEFAULT_SETTINGS.systemPrompt },
-    ...conversationHistory
-  ];
+  const systemPrompt = settings.systemPrompt || DEFAULT_SETTINGS.systemPrompt;
 
-  await streamLLM(messages);
+  await streamLLM(conversationHistory, systemPrompt);
 }
 
 sendBtn.addEventListener("click", sendMessage);
@@ -326,6 +316,7 @@ chatInput.addEventListener("input", autoResize);
 // --- Clear conversation ---
 
 clearBtn.addEventListener("click", () => {
+  Analytics.track("conversation_cleared", { turns: conversationHistory.length });
   conversationHistory = [];
   currentContext = null;
   contextChip.classList.add("hidden");
@@ -339,6 +330,7 @@ clearBtn.addEventListener("click", () => {
 // --- Settings ---
 
 settingsBtn.addEventListener("click", () => {
+  Analytics.track("settings_opened");
   chrome.runtime.openOptionsPage();
 });
 
@@ -348,9 +340,14 @@ chrome.runtime.onMessage.addListener((message) => {
   if (!message.relayed) return;
 
   if (message.type === "TEXT_SELECTED" && message.text) {
+    Analytics.track("highlight_captured", { chars: message.text.length });
     showContext(message.text);
     chatInput.value = "";
     autoResize();
+    chatInput.focus();
+    setTimeout(() => chatInput.focus(), 50);
+    setTimeout(() => chatInput.focus(), 150);
+    setTimeout(() => chatInput.focus(), 300);
     return;
   }
 
@@ -375,3 +372,168 @@ chrome.runtime.onMessage.addListener((message) => {
     return;
   }
 });
+
+// --- Account / Auth / Paywall ---
+
+let account = null;
+
+const accountBtn = document.getElementById("account-btn");
+const authModal = document.getElementById("auth-modal");
+const authEmail = document.getElementById("auth-email");
+const authSendBtn = document.getElementById("auth-send-btn");
+const authCodeRow = document.getElementById("auth-code-row");
+const authCode = document.getElementById("auth-code");
+const authVerifyBtn = document.getElementById("auth-verify-btn");
+const authStatus = document.getElementById("auth-status");
+const paywallModal = document.getElementById("paywall-modal");
+const paywallUpgradeBtn = document.getElementById("paywall-upgrade-btn");
+const paywallSigninBtn = document.getElementById("paywall-signin-btn");
+const accountModal = document.getElementById("account-modal");
+const accountEmailEl = document.getElementById("account-email");
+const accountPlanEl = document.getElementById("account-plan");
+const accountUpgradeBtn = document.getElementById("account-upgrade-btn");
+const accountLogoutBtn = document.getElementById("account-logout-btn");
+
+function show(el) { if (el) el.classList.remove("hidden"); }
+function hide(el) { if (el) el.classList.add("hidden"); }
+
+function updateAccountUI() {
+  if (!accountBtn) return;
+  const signedIn = !!(account && account.id && account.email);
+  accountBtn.classList.toggle("signed-in", signedIn);
+  accountBtn.title = signedIn
+    ? `${account.email} — ${account.plan === "pro" ? "Pro" : "Free"}`
+    : "Sign in";
+}
+
+async function refreshAccount() {
+  try {
+    account = await DiaAPI.getMe();
+  } catch (_) {
+    account = null;
+  }
+  // Re-identify on every (re)open while signed in, per Mixpanel identity guidance.
+  if (account && account.id) Analytics.identify(account.id, { plan: account.plan });
+  updateAccountUI();
+}
+
+function showPaywall() {
+  if (paywallSigninBtn) paywallSigninBtn.style.display = (account && account.id) ? "none" : "";
+  show(paywallModal);
+}
+
+// Auth modal
+function openAuth() {
+  authStatus.textContent = "";
+  authCode.value = "";
+  hide(authCodeRow);
+  authSendBtn.disabled = false;
+  show(authModal);
+  setTimeout(() => authEmail.focus(), 50);
+}
+
+authSendBtn?.addEventListener("click", async () => {
+  const email = (authEmail.value || "").trim();
+  if (!email || !email.includes("@")) { authStatus.textContent = "Enter a valid email."; return; }
+  authSendBtn.disabled = true;
+  authStatus.textContent = "Sending…";
+  try {
+    await DiaAPI.sendCode(email);
+    show(authCodeRow);
+    authStatus.textContent = "We emailed you a 6-digit code.";
+    Analytics.track("login_code_sent");
+    setTimeout(() => authCode.focus(), 50);
+  } catch (e) {
+    authStatus.textContent = e.message;
+  } finally {
+    authSendBtn.disabled = false;
+  }
+});
+
+authVerifyBtn?.addEventListener("click", async () => {
+  const email = (authEmail.value || "").trim();
+  const code = (authCode.value || "").trim();
+  if (!code) { authStatus.textContent = "Enter the code."; return; }
+  authVerifyBtn.disabled = true;
+  authStatus.textContent = "Verifying…";
+  try {
+    const data = await DiaAPI.verifyCode(email, code);
+    account = data.user || null;
+    if (account && account.id) Analytics.identify(account.id, { email: account.email, plan: account.plan });
+    Analytics.track("signed_in", { plan: account ? account.plan : "free" });
+    updateAccountUI();
+    hide(authModal);
+  } catch (e) {
+    authStatus.textContent = e.message;
+  } finally {
+    authVerifyBtn.disabled = false;
+  }
+});
+
+authCode?.addEventListener("keydown", (e) => { if (e.key === "Enter") authVerifyBtn.click(); });
+authEmail?.addEventListener("keydown", (e) => { if (e.key === "Enter") authSendBtn.click(); });
+
+// Account button: open sign-in when signed out, account panel when signed in.
+// Render cached state immediately, then refresh from the server (so a plan that
+// changed in another tab — e.g. after checkout — updates without reopening).
+function renderAccountModal() {
+  accountEmailEl.textContent = account.email;
+  accountPlanEl.textContent = account.plan === "pro" ? "Pro" : "Free";
+  accountUpgradeBtn.style.display = account.plan === "pro" ? "none" : "";
+}
+
+accountBtn?.addEventListener("click", async () => {
+  if (account && account.id && account.email) {
+    renderAccountModal();
+    show(accountModal);
+    await refreshAccount();
+    if (account && account.id) renderAccountModal();
+  } else {
+    openAuth();
+  }
+});
+
+accountUpgradeBtn?.addEventListener("click", () => {
+  Analytics.track("checkout_started", { from: "account" });
+  DiaAPI.openCheckout(account && account.email, account && account.id);
+});
+
+accountLogoutBtn?.addEventListener("click", async () => {
+  await DiaAPI.logout();
+  Analytics.track("signed_out");
+  Analytics.reset();
+  account = null;
+  updateAccountUI();
+  hide(accountModal);
+});
+
+// Paywall buttons. Require sign-in before checkout so the Paddle payment always
+// carries a user_id and links to the buyer's account (no orphaned subscriptions).
+paywallUpgradeBtn?.addEventListener("click", () => {
+  if (account && account.id) {
+    Analytics.track("checkout_started", { from: "paywall" });
+    DiaAPI.openCheckout(account.email, account.id);
+  } else {
+    hide(paywallModal);
+    openAuth();
+  }
+});
+paywallSigninBtn?.addEventListener("click", () => { hide(paywallModal); openAuth(); });
+
+// Generic modal dismiss (overlay click + [data-close] buttons)
+document.querySelectorAll(".modal-overlay").forEach((overlay) => {
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) hide(overlay); });
+});
+document.querySelectorAll("[data-close]").forEach((btn) => {
+  btn.addEventListener("click", () => hide(document.getElementById(btn.getAttribute("data-close"))));
+});
+
+// Refresh plan/usage when the panel regains focus (e.g. back from a checkout tab).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && account && account.id) refreshAccount();
+});
+
+// --- Analytics: panel session start ---
+
+Analytics.track("app_opened");
+refreshAccount();

@@ -102,6 +102,20 @@ document.addEventListener("focusin", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
+  if ((e.metaKey && e.key === "l") || (e.ctrlKey && e.key === "l")) {
+    const text = window.getSelection().toString().trim();
+    if (text.length >= 2) {
+      e.preventDefault();
+      e.stopPropagation();
+      let xpath = "";
+      try {
+        xpath = getXPath(window.getSelection().anchorNode);
+      } catch (_) {}
+      chrome.runtime.sendMessage({ type: "TEXT_SELECTED", text, xpath });
+    }
+    return;
+  }
+
   if (!captureMode) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
 
