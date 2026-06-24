@@ -9,7 +9,7 @@
 ─────────────────────────────────────────────
 PART 1 — SHORT DESCRIPTION   (manifest, max 132 chars — already set)
 ─────────────────────────────────────────────
-Select & directly start typing — no extra clicks. Ultra-smooth reading: highlight any text to instantly look up its meaning.
+Select & directly start typing — no extra clicks. Ultra-smooth UX vs AI Browsers (e.g. Dia Browser). AI side panel.
 
 
 ─────────────────────────────────────────────
