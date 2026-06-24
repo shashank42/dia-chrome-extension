@@ -45,6 +45,35 @@
     .price li { margin: 6px 0; }
     footer { padding: 40px 0; color: var(--muted); font-size: 13px; text-align: center; }
     footer a { color: var(--muted); }
+
+    /* Email-capture modal (checkout) */
+    .email-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.6); backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px); display: none; align-items: center; justify-content: center; padding: 20px; z-index: 1000; }
+    .email-overlay.open { display: flex; animation: emFade .16s ease-out; }
+    @keyframes emFade { from { opacity: 0; } to { opacity: 1; } }
+    .email-modal { position: relative; width: 100%; max-width: 400px; background: var(--surface);
+      border: 1px solid rgba(255,255,255,.09); border-radius: 20px; padding: 32px 28px 24px; text-align: center;
+      box-shadow: 0 1px 3px rgba(0,0,0,.2), 0 30px 70px rgba(0,0,0,.5); animation: emZoom .2s cubic-bezier(.16,1,.3,1); }
+    @keyframes emZoom { from { opacity: 0; transform: scale(.95) translateY(8px); } to { opacity: 1; transform: none; } }
+    .email-close { position: absolute; top: 14px; right: 14px; width: 30px; height: 30px; border-radius: 50%;
+      border: none; background: none; color: var(--muted); font-size: 19px; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
+    .email-close:hover { background: rgba(255,255,255,.07); color: var(--text); }
+    .email-badge { width: 50px; height: 50px; border-radius: 14px; margin: 0 auto 16px;
+      background: linear-gradient(135deg, var(--accent), #9a7cff); color: #fff; font-weight: 800; font-size: 25px;
+      display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 18px rgba(108,140,255,.4); }
+    .email-modal h3 { font-size: 21px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+    .email-modal .em-sub { font-size: 14px; color: var(--muted); line-height: 1.5; margin-bottom: 22px; }
+    .email-input { width: 100%; height: 46px; background: #101012; border: 1px solid var(--border); border-radius: 12px;
+      padding: 0 14px; color: var(--text); font-size: 15px; outline: none; transition: border-color .15s, box-shadow .15s; }
+    .email-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(108,140,255,.18); }
+    .email-input::placeholder { color: #5f6368; }
+    .email-err { color: #ff6b6b; font-size: 12.5px; min-height: 17px; margin: 8px 2px 4px; text-align: left; }
+    .email-submit { width: 100%; height: 46px; border: none; border-radius: 12px; background: var(--accent); color: #fff;
+      font-size: 15px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+      transition: opacity .15s, transform .1s; }
+    .email-submit:hover { opacity: .92; }
+    .email-submit:active { transform: scale(.98); }
+    .email-foot { font-size: 11.5px; color: #5f6368; margin-top: 16px; }
   </style>
 </head>
 <body>
@@ -88,6 +117,22 @@
     </footer>
   </div>
 
+  <div id="email-modal" class="email-overlay">
+    <div class="email-modal">
+      <button class="email-close" data-close-email title="Close">&times;</button>
+      <div class="email-badge">D</div>
+      <h3>Continue to checkout</h3>
+      <p class="em-sub">Enter your email to start Dia Pro. We'll link your subscription to this address.</p>
+      <input type="email" id="checkout-email" class="email-input" placeholder="you@example.com" autocomplete="email" />
+      <div id="email-error" class="email-err"></div>
+      <button id="email-submit" class="email-submit">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22 6 12 13 2 6"/></svg>
+        Continue to checkout
+      </button>
+      <p class="email-foot">🔒 Secure checkout powered by Paddle</p>
+    </div>
+  </div>
+
   <script src="https://cdn.paddle.com/paddle/v2/paddle.js"></script>
   <script>
     // Public (non-secret) Paddle config. Overridable from the backend /api/config.
@@ -110,13 +155,7 @@
       return out;
     }
 
-    function openCheckout(email, uid) {
-      // An email is required so the subscription webhook can link the payment to
-      // an account. The in-extension flow passes it (+ uid); public buttons prompt.
-      if (!email) {
-        email = (window.prompt("Enter your email to continue to checkout:") || "").trim();
-        if (!email || email.indexOf("@") === -1) return;
-      }
+    function openPaddleCheckout(email, uid) {
       var opts = {
         items: [{ priceId: PADDLE_PRICE_ID, quantity: 1 }],
         customer: { email: email },
@@ -126,6 +165,37 @@
       if (uid) opts.customData.user_id = uid;
       Paddle.Checkout.open(opts);
     }
+
+    // Email is required so the webhook can link the payment to an account. The
+    // in-extension flow passes it (+ uid); public buttons collect it via a modal.
+    var pendingUid = null;
+    function openCheckout(email, uid) {
+      if (email && email.indexOf("@") !== -1) { openPaddleCheckout(email, uid); return; }
+      pendingUid = uid || null;
+      showEmailModal();
+    }
+
+    var emailModal = document.getElementById("email-modal");
+    var emailInput = document.getElementById("checkout-email");
+    var emailError = document.getElementById("email-error");
+    function showEmailModal() {
+      emailError.textContent = ""; emailInput.value = "";
+      emailModal.classList.add("open");
+      setTimeout(function () { emailInput.focus(); }, 60);
+    }
+    function hideEmailModal() { emailModal.classList.remove("open"); }
+    function submitEmail() {
+      var email = (emailInput.value || "").trim();
+      if (!email || email.indexOf("@") === -1) { emailError.textContent = "Please enter a valid email address."; return; }
+      hideEmailModal();
+      openPaddleCheckout(email, pendingUid);
+    }
+    document.getElementById("email-submit").addEventListener("click", submitEmail);
+    emailInput.addEventListener("keydown", function (e) { if (e.key === "Enter") submitEmail(); });
+    emailInput.addEventListener("input", function () { emailError.textContent = ""; });
+    emailModal.addEventListener("click", function (e) { if (e.target === emailModal) hideEmailModal(); });
+    document.querySelectorAll("[data-close-email]").forEach(function (b) { b.addEventListener("click", hideEmailModal); });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && emailModal.classList.contains("open")) hideEmailModal(); });
 
     function initPaddle() {
       try {
