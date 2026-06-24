@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Dia",
   "version": "1.2.0",
-  "description": "Select & directly start typing — no clicks. Ultra-smooth UX vs AI Browsers (eg. Dia Browser). AI Side panel. Digest emails - Daily.",
+  "description": "Select & directly start typing — no extra clicks. Ultra-smooth vs AI Browsers (eg. Dia Browser). Side panel. Digest emails - Daily.",
   "permissions": [
     "activeTab",
     "sidePanel",
