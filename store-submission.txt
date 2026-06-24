@@ -1,0 +1,87 @@
+════════════════════════════════════════════════════════════════════
+ DIA — CHROME WEB STORE SUBMISSION TEXT  (v1.2.0)
+ Each section below maps to one field in the Developer Dashboard.
+ Copy-paste each part as-is. No "AI / chat / generative" wording (kept
+ to the "look up the meaning" positioning for Paddle/store approval).
+════════════════════════════════════════════════════════════════════
+
+
+─────────────────────────────────────────────
+PART 1 — SHORT DESCRIPTION   (manifest, max 132 chars — already set)
+─────────────────────────────────────────────
+Select & directly start typing — no extra clicks. Ultra-smooth reading: highlight any text to instantly look up its meaning.
+
+
+─────────────────────────────────────────────
+PART 2 — DETAILED DESCRIPTION   (Store listing → "Description")
+─────────────────────────────────────────────
+Select & start typing — no extra clicks. That’s the core of Dia: highlight any text on a page and your next keystrokes go straight into Dia to look it up. No hunting for an input, no extra click.
+
+Dia is a reading companion that lives in your browser’s side panel. As a Dia Chrome extension it works everywhere Chrome runs — including Dia for Windows — a handy, lightweight reader. No setup. Highlight text on any webpage and instantly get clear definitions, context, and plain-language explanations, with clean formatting for math and code. Right-click “Look up with Dia” on a selection, or keep the side panel open and select on any site, including Kindle Cloud Reader and iframe-based pages.
+
+Start with 2 free lookups — no credit card. Upgrade to Pro for unlimited use.
+
+Features:
+• Select text → start typing immediately (no extra click)
+• Instant meaning, definitions, and plain-language explanations
+• Persistent side panel
+• Clean formatting for math and code
+• Works on articles, docs, PDFs, and Kindle Cloud Reader
+• 2 free lookups to try it, then Pro for unlimited
+• Won’t steal focus when you’re editing in a search box or form
+
+
+─────────────────────────────────────────────
+PART 3 — SINGLE PURPOSE   (Privacy practices → "Single purpose")
+─────────────────────────────────────────────
+Dia lets you highlight text on any web page and look up its meaning — definitions, context, and plain-language explanations — shown in a side panel.
+
+
+─────────────────────────────────────────────
+PART 4 — PERMISSION JUSTIFICATIONS   (Privacy practices → one box each)
+─────────────────────────────────────────────
+activeTab
+Reads the text the user highlights on the page they are currently viewing, so Dia can look up its meaning in the side panel.
+
+sidePanel
+Displays Dia's reading panel alongside the current page.
+
+storage
+Saves the user's settings, a local device identifier, and (when signed in) a session token — all stored locally in the browser.
+
+contextMenus
+Adds a right-click "Look up with Dia" option on selected text.
+
+scripting
+Injects a small text-selection listener so highlighting text and typing sends it to the panel — including on pages that were already open before the panel was used.
+
+Host permission (<all_urls>)
+Dia works on any site the user chooses to read on, so it needs to read selected text and run its selection listener across all pages. It also connects to Dia's own backend to return each lookup.
+
+
+─────────────────────────────────────────────
+PART 5 — REMOTE CODE   (Privacy practices → "Are you using remote code?")
+─────────────────────────────────────────────
+No, I am not using remote code.
+(All libraries — KaTeX, marked, Mixpanel — are bundled in the package. Dia
+only sends/receives DATA to its backend; it does not load or execute remote
+scripts.)
+
+
+─────────────────────────────────────────────
+PART 6 — DATA COLLECTION   (Privacy practices → "What user data do you collect?")
+─────────────────────────────────────────────
+Check these categories:
+• Personally identifiable information — email address (used for sign-in)
+• Authentication information — session token / sign-in state
+• Website content — the text the user highlights, plus the page URL/title,
+  sent to Dia's backend to generate the lookup
+• User activity — anonymous, content-free product-usage events (Mixpanel)
+
+Certifications (check all three):
+• I do not sell or transfer user data to third parties (outside approved use cases)
+• I do not use or transfer user data for purposes unrelated to my item's single purpose
+• I do not use or transfer user data to determine creditworthiness or for lending
+
+Privacy policy URL:
+https://www.naturaldevs.com/dia-reader/privacy.html
