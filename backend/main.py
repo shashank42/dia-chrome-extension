@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 import auth
+import history
 import llm
 import paddle
 from config import settings
@@ -47,6 +48,7 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(llm.router)
+app.include_router(history.router)
 app.include_router(paddle.router)
 
 

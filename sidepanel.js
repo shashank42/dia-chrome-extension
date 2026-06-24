@@ -9,8 +9,22 @@ const contextDismiss = document.getElementById("context-dismiss");
 const welcome = document.getElementById("welcome");
 
 let currentContext = null;
+let currentPageUrl = null;
+let currentPageTitle = null;
 let conversationHistory = [];
 let isStreaming = false;
+let sessionId = (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : "sess_" + Date.now();
+
+// Best-effort source page for the daily digest: the page where the user
+// highlighted, falling back to the active tab.
+async function getPageInfo() {
+  if (currentPageUrl) return { url: currentPageUrl, title: currentPageTitle };
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) return { url: tab.url || null, title: tab.title || null };
+  } catch (_) {}
+  return { url: null, title: null };
+}
 
 const DEFAULT_SETTINGS = {
   systemPrompt: "You are Dia, a reading companion. The user highlights text on web pages to understand it. Explain meanings, define terms, and clarify passages in clear, plain language. Be concise and accurate, and reference the highlighted text directly."
@@ -188,7 +202,7 @@ contextDismiss.addEventListener("click", hideContext);
 
 // --- LLM Streaming ---
 
-async function streamLLM(messages, systemPrompt) {
+async function streamLLM(messages, systemPrompt, opts) {
   isStreaming = true;
   sendBtn.disabled = true;
 
@@ -197,7 +211,7 @@ async function streamLLM(messages, systemPrompt) {
   const startedAt = Date.now();
 
   try {
-    const resp = await DiaAPI.chat(messages, systemPrompt);
+    const resp = await DiaAPI.chat(messages, systemPrompt, opts);
 
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
@@ -291,8 +305,13 @@ async function sendMessage() {
 
   const settings = await getSettings();
   const systemPrompt = settings.systemPrompt || DEFAULT_SETTINGS.systemPrompt;
+  const pageInfo = await getPageInfo();
 
-  await streamLLM(conversationHistory, systemPrompt);
+  await streamLLM(conversationHistory, systemPrompt, {
+    sessionId,
+    pageUrl: pageInfo.url,
+    pageTitle: pageInfo.title,
+  });
 }
 
 sendBtn.addEventListener("click", sendMessage);
@@ -308,7 +327,9 @@ chatInput.addEventListener("keydown", (e) => {
 
 function autoResize() {
   chatInput.style.height = "auto";
-  chatInput.style.height = Math.min(chatInput.scrollHeight, 120) + "px";
+  chatInput.style.height = Math.min(chatInput.scrollHeight, 200) + "px";
+  // Keep the caret / last line visible while growing or after the cap is hit.
+  chatInput.scrollTop = chatInput.scrollHeight;
 }
 
 chatInput.addEventListener("input", autoResize);
@@ -319,6 +340,9 @@ clearBtn.addEventListener("click", () => {
   Analytics.track("conversation_cleared", { turns: conversationHistory.length });
   conversationHistory = [];
   currentContext = null;
+  currentPageUrl = null;
+  currentPageTitle = null;
+  sessionId = (self.crypto && crypto.randomUUID) ? crypto.randomUUID() : "sess_" + Date.now();
   contextChip.classList.add("hidden");
   chatArea.innerHTML = "";
   if (welcome) {
@@ -341,8 +365,12 @@ chrome.runtime.onMessage.addListener((message) => {
 
   if (message.type === "TEXT_SELECTED" && message.text) {
     Analytics.track("highlight_captured", { chars: message.text.length });
+    if (message.pageUrl) {
+      currentPageUrl = message.pageUrl;
+      currentPageTitle = message.pageTitle || null;
+    }
     showContext(message.text);
-    chatInput.value = "";
+    // Don't wipe whatever the user has already typed when they select new text.
     autoResize();
     chatInput.focus();
     setTimeout(() => chatInput.focus(), 50);

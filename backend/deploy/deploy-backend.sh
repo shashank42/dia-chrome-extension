@@ -95,6 +95,37 @@ UNIT
 sudo systemctl daemon-reload
 sudo systemctl enable ${SERVICE_NAME}
 sudo systemctl restart ${SERVICE_NAME}
+
+# Daily digest: hourly timer running digest.py (each run emails users whose
+# local time is the digest hour). digest.py also prunes content past retention.
+sudo tee /etc/systemd/system/dia-digest.service > /dev/null <<UNIT
+[Unit]
+Description=Dia daily digest pass
+After=network.target
+
+[Service]
+Type=oneshot
+User=${SERVER_USER}
+WorkingDirectory=${REMOTE_DIR}
+ExecStart=${REMOTE_DIR}/.venv/bin/python digest.py
+UNIT
+
+sudo tee /etc/systemd/system/dia-digest.timer > /dev/null <<UNIT
+[Unit]
+Description=Run Dia digest hourly
+
+[Timer]
+OnCalendar=*-*-* *:05:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+sudo systemctl daemon-reload
+sudo systemctl enable dia-digest.timer
+sudo systemctl restart dia-digest.timer
+
 sleep 2
 echo "--- health check ---"
 curl -fsS http://127.0.0.1:${PORT}/health && echo " OK" || (echo "HEALTH FAILED"; sudo journalctl -u ${SERVICE_NAME} -n 30 --no-pager; exit 1)

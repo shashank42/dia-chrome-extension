@@ -1,3 +1,10 @@
+// Wrapped in an IIFE with an idempotency guard: on (re)install we inject this
+// script into already-open tabs (see background.js), so it must not double-bind
+// listeners if it ends up running twice in the same frame.
+(function () {
+if (window.__diaContentLoaded__) return;
+window.__diaContentLoaded__ = true;
+
 function getXPath(node) {
   if (!node) return "";
   if (node.nodeType === Node.TEXT_NODE) {
@@ -143,3 +150,4 @@ document.addEventListener("keydown", (e) => {
     chrome.runtime.sendMessage({ type: "INPUT_CHAR", char: e.key });
   }
 }, true);
+})();

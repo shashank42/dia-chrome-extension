@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+import history
 from auth import resolve_identity
 from config import settings
 from database import get_db
@@ -37,6 +38,10 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(default_factory=list)
     system_prompt: str | None = None
+    session_id: str | None = None
+    timezone: str | None = None
+    page_url: str | None = None
+    page_title: str | None = None
 
 
 def _api_keys() -> list[str]:
@@ -71,6 +76,26 @@ def _client_ip(request: Request) -> str | None:
     if xff:
         return xff.split(",")[0].strip()
     return request.client.host if request.client else None
+
+
+def _extract_assistant_text(buffer: str) -> str:
+    """Concatenate all streamed delta.content into the full assistant reply."""
+    parts: list[str] = []
+    for line in buffer.split("\n"):
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if payload in ("", "[DONE]"):
+            continue
+        try:
+            obj = json.loads(payload)
+        except Exception:
+            continue
+        c = ((obj.get("choices") or [{}])[0].get("delta") or {}).get("content")
+        if c:
+            parts.append(c)
+    return "".join(parts)
 
 
 def _extract_usage(buffer: str) -> tuple[dict | None, bool]:
@@ -133,6 +158,17 @@ async def chat(request: Request, body: ChatRequest):
                         "message": "Free queries used up. Upgrade to keep using Dia.",
                     },
                 )
+
+        # Persist the new user message for the daily digest. Anonymous messages
+        # are kept by device_id and claimed onto the account on sign-in.
+        session_id = body.session_id
+        if user_id:
+            await history.update_timezone(db, user_id, body.timezone)
+        if user_id or device_id:
+            last_user = next((m["content"] for m in reversed(messages) if m["role"] == "user"), None)
+            if last_user:
+                await history.store_message(db, user_id, device_id, session_id, "user", last_user,
+                                            page_url=body.page_url, page_title=body.page_title)
 
         url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
         headers = {
@@ -210,6 +246,11 @@ async def chat(request: Request, body: ChatRequest):
                         "chat done user=%s device=%s in=%d out=%d cost=$%.6f status=%s",
                         user_id, device_id, input_tokens, output_tokens, cost, status,
                     )
+                    # Store the assistant reply for the daily digest (anon kept by device).
+                    if (user_id or device_id) and status == "ok":
+                        assistant_text = _extract_assistant_text("".join(buffer_parts))
+                        if assistant_text:
+                            await history.store_message(rec_db, user_id, device_id, session_id, "assistant", assistant_text)
                 finally:
                     await rec_db.close()
 

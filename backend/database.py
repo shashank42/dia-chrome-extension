@@ -88,6 +88,35 @@ CREATE TABLE IF NOT EXISTS llm_usage (
 );
 CREATE INDEX IF NOT EXISTS idx_llm_usage_user ON llm_usage(user_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_ts ON llm_usage(ts);
+
+-- Conversation content for signed-in users only. Auto-deleted after the
+-- retention window (see digest.py cleanup). Grouped into "sub-conversations"
+-- by session_id (the extension starts a new session on Clear).
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT,
+    device_id TEXT,
+    session_id TEXT,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    page_url TEXT,
+    page_title TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_messages_user_ts ON messages(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);
+
+-- One rendered daily digest per user per covered local date (dedup + web view).
+CREATE TABLE IF NOT EXISTS digests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL,
+    cover_date TEXT NOT NULL,
+    summary TEXT,
+    html TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(user_id, cover_date)
+);
+CREATE INDEX IF NOT EXISTS idx_digests_user ON digests(user_id, cover_date);
 """
 
 
@@ -100,6 +129,38 @@ async def init_db() -> None:
         cols = {row[1] for row in await cursor.fetchall()}
         if "attempts" not in cols:
             await db.execute("ALTER TABLE auth_codes ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0")
+        cursor = await db.execute("PRAGMA table_info(users)")
+        ucols = {row[1] for row in await cursor.fetchall()}
+        if "timezone" not in ucols:
+            await db.execute("ALTER TABLE users ADD COLUMN timezone TEXT")
+        if "welcome_sent" not in ucols:
+            await db.execute("ALTER TABLE users ADD COLUMN welcome_sent INTEGER NOT NULL DEFAULT 0")
+
+        # messages predates anonymous storage: make user_id nullable + add device_id
+        # by rebuilding the table (preserves existing rows).
+        cursor = await db.execute("PRAGMA table_info(messages)")
+        mcols = {row[1]: row for row in await cursor.fetchall()}
+        need_rebuild = ("device_id" not in mcols) or (bool(mcols.get("user_id")) and mcols["user_id"][3] == 1)
+        if need_rebuild:
+            await db.commit()
+            await db.executescript(
+                "CREATE TABLE messages_new (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, "
+                "device_id TEXT, session_id TEXT, role TEXT NOT NULL, content TEXT NOT NULL, "
+                "page_url TEXT, page_title TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));"
+            )
+            keep = ",".join(c for c in ("id", "user_id", "session_id", "role", "content",
+                                        "page_url", "page_title", "created_at") if c in mcols)
+            await db.execute(f"INSERT INTO messages_new ({keep}) SELECT {keep} FROM messages")
+            await db.executescript(
+                "DROP TABLE messages;"
+                "ALTER TABLE messages_new RENAME TO messages;"
+                "CREATE INDEX IF NOT EXISTS idx_messages_user_ts ON messages(user_id, created_at);"
+                "CREATE INDEX IF NOT EXISTS idx_messages_device ON messages(device_id);"
+                "CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id);"
+            )
+        # device_id index lives here (not in SCHEMA) so it's only created after the
+        # column is guaranteed to exist — both fresh installs and migrated tables.
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_messages_device ON messages(device_id)")
         await db.commit()
 
 

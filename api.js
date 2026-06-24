@@ -59,7 +59,7 @@
     const resp = await fetch(API_BASE + "/auth/verify", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, code, device_id: deviceId }),
+      body: JSON.stringify({ email, code, device_id: deviceId, timezone: getTimezone() }),
     });
     if (!resp.ok) throw new Error("Invalid or expired code.");
     const data = await resp.json();
@@ -75,13 +75,27 @@
 
   async function logout() { await clearToken(); }
 
+  function getTimezone() {
+    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; }
+    catch (_) { return null; }
+  }
+
   // POST a conversation and return the raw streaming Response.
+  // opts: { sessionId, pageUrl, pageTitle } — for grouping + the daily digest.
   // Throws { paywall: true, ... } when the free tier is exhausted (HTTP 402).
-  async function chat(messages, systemPrompt) {
+  async function chat(messages, systemPrompt, opts) {
+    opts = opts || {};
     const resp = await fetch(API_BASE + "/api/chat", {
       method: "POST",
       headers: await authHeaders(),
-      body: JSON.stringify({ messages, system_prompt: systemPrompt }),
+      body: JSON.stringify({
+        messages,
+        system_prompt: systemPrompt,
+        session_id: opts.sessionId || null,
+        timezone: getTimezone(),
+        page_url: opts.pageUrl || null,
+        page_title: opts.pageTitle || null,
+      }),
     });
     if (resp.status === 402) {
       const info = await resp.json().catch(() => ({}));

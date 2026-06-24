@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dia — Your journal</title>
+  <style>
+    :root { --bg:#0a0a0c; --surface:#151518; --surface2:#1c1c21; --border:rgba(255,255,255,.08);
+            --text:#ededf2; --muted:#8b8b95; --accent:#6c8cff; --accent2:#9a7cff; }
+    * { box-sizing:border-box; margin:0; padding:0; }
+    body { background:var(--bg); color:var(--text); line-height:1.55;
+           font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+    .wrap { max-width:680px; margin:0 auto; padding:28px 18px 80px; }
+    header { display:flex; align-items:center; justify-content:space-between; margin-bottom:24px; }
+    .brand { display:flex; align-items:center; gap:9px; }
+    .brand-mark { width:28px; height:28px; border-radius:8px; background:linear-gradient(135deg,var(--accent),var(--accent2));
+                  color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; }
+    .brand-name { font-weight:700; font-size:16px; }
+    a { color:var(--accent); text-decoration:none; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:20px; }
+    h1 { font-size:20px; margin-bottom:6px; }
+    .muted { color:var(--muted); font-size:13.5px; }
+    input { width:100%; background:var(--bg); border:1px solid var(--border); border-radius:12px;
+            padding:11px 13px; color:var(--text); font-size:14px; outline:none; margin-top:12px; }
+    input:focus { border-color:var(--accent); }
+    button { width:100%; margin-top:12px; border:none; border-radius:12px; padding:11px;
+             background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; font-weight:600;
+             font-size:14px; cursor:pointer; }
+    button.ghost { background:none; border:1px solid var(--border); color:var(--muted); }
+    .status { color:var(--muted); font-size:12.5px; min-height:16px; margin-top:8px; }
+    .hidden { display:none; }
+    .session { margin-top:18px; }
+    .session-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:8px; }
+    .session-title { font-size:15px; font-weight:700; }
+    .session-src { font-size:12px; }
+    .msg { background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:10px 12px; margin:6px 0; }
+    .msg .who { font-size:11px; font-weight:600; margin-bottom:3px; }
+    .msg .who.you { color:#9ab0ff; } .msg .who.dia { color:var(--muted); }
+    .msg .body { font-size:13.5px; white-space:pre-wrap; color:#dcdce2; }
+    .digest { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px 16px; margin-bottom:12px; }
+    .digest .date { font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; }
+    .digest .sum { font-size:14px; margin-top:4px; }
+    .sec-title { font-size:13px; text-transform:uppercase; letter-spacing:.5px; color:var(--muted); margin:26px 0 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand"><span class="brand-mark">D</span><span class="brand-name">Dia journal</span></div>
+      <a href="/dia-reader/">Home</a>
+    </header>
+
+    <!-- Login -->
+    <div id="login" class="card">
+      <h1>Your journal</h1>
+      <p class="muted">Sign in with the same email you use in the Dia extension. We'll email you a one-time code.</p>
+      <input type="email" id="email" placeholder="you@example.com" autocomplete="email" />
+      <button id="send-btn">Send code</button>
+      <div id="code-row" class="hidden">
+        <input type="text" id="code" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code" />
+        <button id="verify-btn">Verify &amp; view journal</button>
+      </div>
+      <div id="status" class="status"></div>
+    </div>
+
+    <!-- History -->
+    <div id="history" class="hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h1 id="hello">Your journal</h1>
+        <button class="ghost" id="logout-btn" style="width:auto;padding:8px 14px;margin:0;">Sign out</button>
+      </div>
+      <p class="muted">Conversations are kept for 7 days, then deleted.</p>
+      <div id="digests"></div>
+      <div id="sessions"></div>
+      <div id="empty" class="hidden muted" style="margin-top:24px;">No conversations yet. Use Dia to look something up and it'll show up here.</div>
+    </div>
+  </div>
+
+  <script>
+    var API = "https://www.naturaldevs.com/dia-api";
+    function $(id){ return document.getElementById(id); }
+    function show(el){ el.classList.remove("hidden"); }
+    function hide(el){ el.classList.add("hidden"); }
+    function esc(s){ var d=document.createElement("div"); d.textContent=s==null?"":s; return d.innerHTML; }
+
+    function deviceId(){
+      var k="dia_web_device_id", v=localStorage.getItem(k);
+      if(!v){ v=(self.crypto&&crypto.randomUUID)?crypto.randomUUID():"web_"+Date.now(); localStorage.setItem(k,v); }
+      return v;
+    }
+    function getToken(){ return localStorage.getItem("dia_web_token"); }
+    function setToken(t){ localStorage.setItem("dia_web_token", t); }
+    function clearToken(){ localStorage.removeItem("dia_web_token"); }
+
+    $("send-btn").addEventListener("click", async function(){
+      var email=$("email").value.trim();
+      if(!email||email.indexOf("@")<0){ $("status").textContent="Enter a valid email."; return; }
+      $("send-btn").disabled=true; $("status").textContent="Sending…";
+      try{
+        var r=await fetch(API+"/auth/send-code",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:email})});
+        if(!r.ok) throw 0;
+        show($("code-row")); $("status").textContent="We emailed you a 6-digit code."; $("code").focus();
+      }catch(e){ $("status").textContent="Could not send code. Try again."; }
+      finally{ $("send-btn").disabled=false; }
+    });
+
+    $("verify-btn").addEventListener("click", async function(){
+      var email=$("email").value.trim(), code=$("code").value.trim();
+      if(!code){ $("status").textContent="Enter the code."; return; }
+      $("verify-btn").disabled=true; $("status").textContent="Verifying…";
+      try{
+        var r=await fetch(API+"/auth/verify",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({email:email,code:code,device_id:deviceId()})});
+        if(!r.ok) throw 0;
+        var data=await r.json(); setToken(data.token); loadHistory();
+      }catch(e){ $("status").textContent="Invalid or expired code."; }
+      finally{ $("verify-btn").disabled=false; }
+    });
+
+    $("logout-btn").addEventListener("click", function(){ clearToken(); hide($("history")); show($("login")); });
+    $("code").addEventListener("keydown", function(e){ if(e.key==="Enter") $("verify-btn").click(); });
+    $("email").addEventListener("keydown", function(e){ if(e.key==="Enter") $("send-btn").click(); });
+
+    async function loadHistory(){
+      var token=getToken();
+      if(!token){ show($("login")); return; }
+      var r;
+      try{
+        r=await fetch(API+"/api/history",{headers:{"Authorization":"Bearer "+token,"X-Device-Id":deviceId()}});
+      }catch(e){ show($("login")); return; }
+      if(r.status===401){ clearToken(); show($("login")); return; }
+      var data=await r.json();
+      hide($("login")); show($("history"));
+      renderDigests(data.digests||[]);
+      renderSessions(data.sessions||[]);
+      if((data.sessions||[]).length===0 && (data.digests||[]).length===0) show($("empty"));
+    }
+
+    function renderDigests(digests){
+      var el=$("digests"); el.innerHTML="";
+      if(!digests.length) return;
+      var h=document.createElement("div"); h.className="sec-title"; h.textContent="Daily summaries"; el.appendChild(h);
+      digests.forEach(function(d){
+        var c=document.createElement("div"); c.className="digest";
+        c.innerHTML='<div class="date">'+esc(d.date)+'</div><div class="sum">'+esc(d.summary||"")+'</div>';
+        el.appendChild(c);
+      });
+    }
+
+    function renderSessions(sessions){
+      var el=$("sessions"); el.innerHTML="";
+      if(!sessions.length) return;
+      var h=document.createElement("div"); h.className="sec-title"; h.textContent="Conversations"; el.appendChild(h);
+      sessions.forEach(function(s, i){
+        var c=document.createElement("div"); c.className="session card";
+        var src = s.page_url ? '<a class="session-src" href="'+esc(s.page_url)+'" target="_blank" rel="noopener">🔗 '+esc((s.page_title||s.page_url).slice(0,60))+'</a>' : '';
+        var when = (s.started_at||"").replace("T"," ").slice(0,16);
+        var html='<div class="session-head"><span class="session-title">Conversation</span><span class="muted">'+esc(when)+'</span></div>';
+        html+= src ? '<div style="margin-bottom:8px;">'+src+'</div>' : '';
+        (s.messages||[]).forEach(function(m){
+          var you=m.role==="user";
+          html+='<div class="msg"><div class="who '+(you?'you':'dia')+'">'+(you?'You':'Dia')+'</div><div class="body">'+esc(m.content)+'</div></div>';
+        });
+        c.innerHTML=html; el.appendChild(c);
+      });
+    }
+
+    loadHistory();
+  </script>
+</body>
+</html>

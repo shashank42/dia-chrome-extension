@@ -59,6 +59,13 @@ class Settings:
     paddle_product_id: str = os.getenv("PADDLE_PRODUCT_ID", "")
     paddle_environment: str = os.getenv("PADDLE_ENVIRONMENT", "production")
 
+    # --- Daily conversation digest ---
+    # Store conversation content for signed-in users, email a grouped digest at
+    # this local hour each day, and delete content older than the retention window.
+    digest_hour_local: int = int(os.getenv("DIGEST_HOUR_LOCAL", "9"))
+    content_retention_days: int = int(os.getenv("CONTENT_RETENTION_DAYS", "7"))
+    journal_url: str = os.getenv("DIA_JOURNAL_URL", "https://www.naturaldevs.com/dia-reader/journal/")
+
     # --- Free tier ---
     free_query_limit: int = int(os.getenv("FREE_QUERY_LIMIT", "2"))
     # Per-IP daily backstop against device_id rotation (the per-device/user free

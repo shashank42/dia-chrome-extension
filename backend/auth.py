@@ -14,9 +14,10 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request
 from pydantic import BaseModel
 
+import digest
 from config import settings
 from database import get_db
 from emailer import send_verification_code
@@ -38,6 +39,7 @@ class VerifyCodeRequest(BaseModel):
     email: str
     code: str
     device_id: str | None = None
+    timezone: str | None = None
 
 
 def _generate_code() -> str:
@@ -136,7 +138,7 @@ async def send_code(req: SendCodeRequest):
 
 
 @router.post("/auth/verify")
-async def verify_code(req: VerifyCodeRequest):
+async def verify_code(req: VerifyCodeRequest, background_tasks: BackgroundTasks):
     email = req.email.strip().lower()
     db = await get_db()
     try:
@@ -165,20 +167,30 @@ async def verify_code(req: VerifyCodeRequest):
 
         await db.execute("UPDATE auth_codes SET used = 1 WHERE id = ?", (row["id"],))
 
-        cursor = await db.execute("SELECT id FROM users WHERE email = ?", (email,))
+        cursor = await db.execute("SELECT id, welcome_sent FROM users WHERE email = ?", (email,))
         user_row = await cursor.fetchone()
         if user_row:
             user_id = user_row["id"]
+            first_time = not user_row["welcome_sent"]
             await db.execute(
                 "UPDATE users SET email_verified = 1, device_id = COALESCE(?, device_id), "
-                "updated_at = datetime('now') WHERE id = ?",
-                (req.device_id, user_id),
+                "timezone = COALESCE(?, timezone), updated_at = datetime('now') WHERE id = ?",
+                (req.device_id, req.timezone, user_id),
             )
         else:
             user_id = str(uuid.uuid4())
+            first_time = True
             await db.execute(
-                "INSERT INTO users (id, email, email_verified, device_id) VALUES (?, ?, 1, ?)",
-                (user_id, email, req.device_id),
+                "INSERT INTO users (id, email, email_verified, device_id, timezone) VALUES (?, ?, 1, ?, ?)",
+                (user_id, email, req.device_id, req.timezone),
+            )
+
+        # Claim this device's anonymous conversations onto the account so chats
+        # made before signing in aren't lost.
+        if req.device_id:
+            await db.execute(
+                "UPDATE messages SET user_id = ? WHERE device_id = ? AND (user_id IS NULL OR user_id = '')",
+                (user_id, req.device_id),
             )
 
         # Carry the device's prior free usage onto the account so signing in
@@ -197,7 +209,14 @@ async def verify_code(req: VerifyCodeRequest):
                 )
 
         await db.commit()
-        logger.info("User verified: %s (id=%s)", email, user_id)
+        logger.info("User verified: %s (id=%s, first_time=%s)", email, user_id, first_time)
+
+        # First sign-in → a Welcome email plus an immediate digest of conversations
+        # so far (runs in the background so verify stays fast).
+        if first_time:
+            await db.execute("UPDATE users SET welcome_sent = 1 WHERE id = ?", (user_id,))
+            await db.commit()
+            background_tasks.add_task(digest.send_welcome_digest, email)
 
         token = make_token(user_id)
         state = await _account_state(user_id, req.device_id, email, True, db)
