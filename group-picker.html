@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Open tab in group — Dia</title>
+  <link rel="stylesheet" href="group-picker.css">
+</head>
+<body>
+  <div class="picker">
+    <div class="search-wrap">
+      <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input
+        type="text"
+        id="filter-input"
+        placeholder="Pick a group or type a new name…"
+        autocomplete="off"
+        spellcheck="false"
+      >
+    </div>
+
+    <div id="group-list" class="group-list" role="listbox" aria-label="Tab groups"></div>
+
+    <div class="picker-footer">
+      <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+      <span><kbd>↵</kbd> select</span>
+      <span><kbd>esc</kbd> ungrouped</span>
+    </div>
+  </div>
+
+  <script src="group-picker.js"></script>
+</body>
+</html>

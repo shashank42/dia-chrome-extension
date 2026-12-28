@@ -9,6 +9,21 @@
 </head>
 <body>
   <header>
+    <div class="header-left">
+      <button id="reorganize-btn" class="reorganize-btn" title="AI group tabs, name groups, and clean tab titles">
+        <svg class="reorganize-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        <span id="reorganize-label">Reorganize</span>
+      </button>
+      <button id="rename-tab-btn" class="icon-btn" title="Rename active tab">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+      </button>
+      <button id="move-tab-btn" class="icon-btn" title="Move active tab to another group (⌃⌥M)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><polyline points="12 11 15 14 12 17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+      </button>
+      <button id="spotlight-btn" class="icon-btn" title="Spotlight search tabs, history &amp; devices (⌃⌥K)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </button>
+    </div>
     <div class="header-actions">
       <button id="account-btn" title="Sign in">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -24,6 +39,14 @@
       </button>
     </div>
   </header>
+
+  <div id="reorganize-banner" class="reorganize-banner hidden" role="status" aria-live="polite">
+    <span id="reorganize-banner-text"></span>
+    <div class="reorganize-banner-actions">
+      <button id="reorganize-undo-btn" class="banner-action hidden" title="Restore previous tab groups and titles">Undo</button>
+      <button id="reorganize-banner-close" class="banner-close" title="Dismiss">&times;</button>
+    </div>
+  </div>
 
   <main id="chat-area">
     <div id="welcome">
@@ -89,6 +112,19 @@
       <p class="modal-sub"><span id="account-email"></span> · <strong id="account-plan"></strong></p>
       <button id="account-upgrade-btn" class="btn-primary modal-btn">Upgrade to Pro</button>
       <button id="account-logout-btn" class="btn-ghost modal-btn">Sign out</button>
+    </div>
+  </div>
+
+  <!-- Rename tab modal -->
+  <div id="rename-tab-modal" class="modal-overlay hidden">
+    <div class="modal">
+      <button class="modal-close" data-close="rename-tab-modal" title="Close">&times;</button>
+      <h2>Rename tab</h2>
+      <p id="rename-tab-sub" class="modal-sub">Give this tab a custom name. Manual names are kept when reorganizing.</p>
+      <input type="text" id="rename-tab-input" class="modal-input" placeholder="Tab name…" maxlength="80">
+      <button id="rename-tab-save-btn" class="btn-primary modal-btn">Save name</button>
+      <button id="rename-tab-reset-btn" class="btn-ghost modal-btn hidden">Reset to original</button>
+      <div id="rename-tab-status" class="modal-status"></div>
     </div>
   </div>
 

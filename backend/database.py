@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS llm_usage (
     cached_tokens INTEGER NOT NULL DEFAULT 0,
     cost_usd REAL NOT NULL DEFAULT 0.0,
     plan TEXT,
-    status TEXT
+    status TEXT,
+    purpose TEXT NOT NULL DEFAULT 'chat'
 );
 CREATE INDEX IF NOT EXISTS idx_llm_usage_user ON llm_usage(user_id);
 CREATE INDEX IF NOT EXISTS idx_llm_usage_ts ON llm_usage(ts);
@@ -170,6 +171,10 @@ async def init_db() -> None:
         # device_id index lives here (not in SCHEMA) so it's only created after the
         # column is guaranteed to exist — both fresh installs and migrated tables.
         await db.execute("CREATE INDEX IF NOT EXISTS idx_messages_device ON messages(device_id)")
+        cursor = await db.execute("PRAGMA table_info(llm_usage)")
+        lcols = {row[1] for row in await cursor.fetchall()}
+        if "purpose" not in lcols:
+            await db.execute("ALTER TABLE llm_usage ADD COLUMN purpose TEXT NOT NULL DEFAULT 'chat'")
         await db.commit()
 
 

@@ -432,10 +432,316 @@ settingsBtn.addEventListener("click", () => {
   chrome.runtime.openOptionsPage();
 });
 
+// --- Rex-style AI Tab Reorganize ---
+
+const reorganizeBtn = document.getElementById("reorganize-btn");
+const reorganizeLabel = document.getElementById("reorganize-label");
+const reorganizeBanner = document.getElementById("reorganize-banner");
+const reorganizeBannerText = document.getElementById("reorganize-banner-text");
+const reorganizeUndoBtn = document.getElementById("reorganize-undo-btn");
+const reorganizeBannerClose = document.getElementById("reorganize-banner-close");
+
+let isReorganizingTabs = false;
+let spotlightEnabled = true;
+
+function requestOptionalPermissions(permissions) {
+  if (!chrome.permissions || !chrome.permissions.request) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    try {
+      chrome.permissions.request({ permissions }, (granted) => {
+        resolve(!chrome.runtime.lastError && !!granted);
+      });
+    } catch (_) {
+      resolve(false);
+    }
+  });
+}
+
+const spotlightBtn = document.getElementById("spotlight-btn");
+function syncSpotlightVisibility(enabled) {
+  spotlightEnabled = enabled !== false;
+  if (spotlightBtn) spotlightBtn.style.display = spotlightEnabled ? "" : "none";
+}
+
+chrome.storage.sync.get({ spotlightEnabled: true }, (items) => {
+  if (!chrome.runtime.lastError && items) syncSpotlightVisibility(items.spotlightEnabled);
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "sync" && changes.spotlightEnabled) {
+    syncSpotlightVisibility(changes.spotlightEnabled.newValue);
+  }
+});
+
+function showReorganizeBanner(text, opts) {
+  opts = opts || {};
+  if (!reorganizeBanner) return;
+  reorganizeBannerText.textContent = text;
+  reorganizeBanner.classList.toggle("error", !!opts.error);
+  reorganizeBanner.classList.remove("hidden");
+  if (reorganizeUndoBtn) {
+    reorganizeUndoBtn.classList.toggle("hidden", !opts.canUndo);
+  }
+}
+
+function hideReorganizeBanner() {
+  if (reorganizeBanner) reorganizeBanner.classList.add("hidden");
+}
+
+reorganizeBannerClose?.addEventListener("click", hideReorganizeBanner);
+
+async function currentWindowId() {
+  try {
+    const win = await chrome.windows.getCurrent();
+    return win ? win.id : undefined;
+  } catch (_) {
+    return undefined;
+  }
+}
+
+reorganizeBtn?.addEventListener("click", async () => {
+  if (isReorganizingTabs) return;
+  const granted = await requestOptionalPermissions(["tabGroups"]);
+  if (!granted) {
+    showReorganizeBanner("Tab Groups permission is needed to reorganize tabs.", { error: true });
+    return;
+  }
+  isReorganizingTabs = true;
+  reorganizeBtn.disabled = true;
+  reorganizeBtn.classList.add("loading");
+  if (reorganizeLabel) reorganizeLabel.textContent = "Organizing…";
+  showReorganizeBanner("Grouping and naming your tabs…");
+
+  try {
+    const windowId = await currentWindowId();
+    const res = await chrome.runtime.sendMessage({ type: "REORGANIZE_TABS", windowId });
+    if (res && res.ok) {
+      Analytics.track("tabs_reorganized", {
+        groups: res.groupCount,
+        tabs: res.tabCount,
+        renamed: res.renamedCount,
+      });
+      const gWord = res.groupCount === 1 ? "group" : "groups";
+      const tWord = res.tabCount === 1 ? "tab" : "tabs";
+      const renamedPart = res.renamedCount ? ` · ${res.renamedCount} renamed` : "";
+      showReorganizeBanner(
+        `Organized ${res.tabCount} ${tWord} into ${res.groupCount} ${gWord}${renamedPart}`,
+        { canUndo: true }
+      );
+      refreshAccount();
+    } else if (res && res.authRequired) {
+      hideReorganizeBanner();
+      openAuth();
+      authStatus.textContent = "Sign in to reorganize tabs.";
+    } else if (res && res.paywall) {
+      hideReorganizeBanner();
+      Analytics.track("paywall_shown", { reason: "reorganize_free_limit", info: res.info || {} });
+      showPaywall();
+    } else {
+      showReorganizeBanner((res && res.error) || "Could not reorganize tabs.", { error: true });
+    }
+  } catch (err) {
+    showReorganizeBanner((err && err.message) || "Could not reorganize tabs.", { error: true });
+  } finally {
+    isReorganizingTabs = false;
+    reorganizeBtn.disabled = false;
+    reorganizeBtn.classList.remove("loading");
+    if (reorganizeLabel) reorganizeLabel.textContent = "Reorganize";
+  }
+});
+
+reorganizeUndoBtn?.addEventListener("click", async () => {
+  if (isReorganizingTabs) return;
+  reorganizeUndoBtn.disabled = true;
+  try {
+    const windowId = await currentWindowId();
+    const res = await chrome.runtime.sendMessage({ type: "UNDO_REORGANIZE", windowId });
+    if (res && res.ok) {
+      Analytics.track("tabs_reorganize_undone");
+      showReorganizeBanner("Restored previous tab groups and titles.", { canUndo: false });
+      setTimeout(hideReorganizeBanner, 2600);
+    } else {
+      showReorganizeBanner((res && res.error) || "Nothing to undo.", { error: true });
+    }
+  } catch (err) {
+    showReorganizeBanner((err && err.message) || "Undo failed.", { error: true });
+  } finally {
+    reorganizeUndoBtn.disabled = false;
+  }
+});
+
+// --- Manual Rename Tab ---
+
+const renameTabBtn = document.getElementById("rename-tab-btn");
+const renameTabModal = document.getElementById("rename-tab-modal");
+const renameTabSub = document.getElementById("rename-tab-sub");
+const renameTabInput = document.getElementById("rename-tab-input");
+const renameTabSaveBtn = document.getElementById("rename-tab-save-btn");
+const renameTabResetBtn = document.getElementById("rename-tab-reset-btn");
+const renameTabStatus = document.getElementById("rename-tab-status");
+let renameTargetTabId = null;
+
+async function openRenameTabModal(tabId) {
+  renameTabStatus.textContent = "";
+  renameTargetTabId = typeof tabId === "number" ? tabId : null;
+  try {
+    const info = await chrome.runtime.sendMessage({
+      type: "GET_TAB_TITLE_INFO",
+      tabId: renameTargetTabId !== null ? renameTargetTabId : undefined,
+    });
+    if (!info || !info.ok) {
+      showReorganizeBanner((info && info.error) || "No active tab found.", { error: true });
+      return;
+    }
+    renameTargetTabId = info.tabId;
+    renameTabInput.value = info.currentTitle || "";
+    renameTabInput.disabled = !info.canRename;
+    renameTabSaveBtn.disabled = !info.canRename;
+    if (info.hasCustomTitle) {
+      renameTabResetBtn.classList.remove("hidden");
+      renameTabSub.textContent = `Original: ${info.originalTitle || "(unknown)"}`;
+    } else {
+      renameTabResetBtn.classList.add("hidden");
+      renameTabSub.textContent = info.canRename
+        ? "Give this tab a custom name. Manual names are kept when reorganizing."
+        : "Chrome does not allow renaming internal browser pages.";
+    }
+    show(renameTabModal);
+    if (info.canRename) {
+      const focusRename = () => {
+        window.focus();
+        renameTabInput.focus();
+        renameTabInput.select();
+      };
+      focusRename();
+      setTimeout(focusRename, 40);
+      setTimeout(focusRename, 140);
+    }
+  } catch (err) {
+    showReorganizeBanner("Could not inspect active tab.", { error: true });
+  }
+}
+
+renameTabBtn?.addEventListener("click", () => openRenameTabModal());
+
+document.getElementById("move-tab-btn")?.addEventListener("click", async () => {
+  const granted = await requestOptionalPermissions(["tabGroups"]);
+  if (!granted) {
+    showReorganizeBanner("Tab Groups permission is needed to move tabs between groups.", { error: true });
+    return;
+  }
+  const windowId = await currentWindowId();
+  chrome.runtime.sendMessage({ type: "OPEN_MOVE_TAB_PICKER", windowId }).catch(() => {});
+});
+
+spotlightBtn?.addEventListener("click", () => {
+  if (!spotlightEnabled) return;
+  chrome.runtime.sendMessage({ type: "TRIGGER_SPOTLIGHT" }).catch(() => {});
+});
+
+renameTabSaveBtn?.addEventListener("click", async () => {
+  const title = (renameTabInput.value || "").trim();
+  if (!title) {
+    renameTabStatus.textContent = "Enter a tab name (or click Reset to original).";
+    return;
+  }
+  renameTabSaveBtn.disabled = true;
+  try {
+    const res = await chrome.runtime.sendMessage({
+      type: "RENAME_TAB",
+      tabId: renameTargetTabId !== null ? renameTargetTabId : undefined,
+      title,
+    });
+    if (res && res.ok) {
+      Analytics.track("tab_renamed_manually");
+      hide(renameTabModal);
+    } else {
+      renameTabStatus.textContent = (res && res.error) || "Could not rename tab.";
+    }
+  } catch (err) {
+    renameTabStatus.textContent = (err && err.message) || "Could not rename tab.";
+  } finally {
+    renameTabSaveBtn.disabled = false;
+  }
+});
+
+renameTabResetBtn?.addEventListener("click", async () => {
+  renameTabResetBtn.disabled = true;
+  try {
+    await chrome.runtime.sendMessage({
+      type: "RENAME_TAB",
+      tabId: renameTargetTabId !== null ? renameTargetTabId : undefined,
+      title: "",
+    });
+    hide(renameTabModal);
+  } finally {
+    renameTabResetBtn.disabled = false;
+  }
+});
+
+renameTabInput?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    renameTabSaveBtn.click();
+  } else if (e.key === "Escape") {
+    hide(renameTabModal);
+  }
+});
+
+// Rex-style tab shortcuts even when focus is inside the side panel.
+document.addEventListener("keydown", (e) => {
+  if (
+    e.ctrlKey &&
+    !e.shiftKey &&
+    (e.metaKey !== e.altKey) &&
+    (e.key === "ArrowDown" || e.key === "ArrowUp")
+  ) {
+    e.preventDefault();
+    e.stopPropagation();
+    chrome.runtime.sendMessage({
+      type: "SWITCH_TAB",
+      direction: e.key === "ArrowDown" ? 1 : -1,
+    });
+    return;
+  }
+
+  if (e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey) {
+    if (e.code === "KeyR") {
+      e.preventDefault();
+      e.stopPropagation();
+      chrome.runtime.sendMessage({ type: "TRIGGER_RENAME_TAB" }).then((res) => {
+        if (!res || !res.ok) openRenameTabModal();
+      }).catch(() => openRenameTabModal());
+      return;
+    }
+    if (e.code === "KeyM") {
+      e.preventDefault();
+      e.stopPropagation();
+      requestOptionalPermissions(["tabGroups"]).then((granted) => {
+        if (!granted) {
+          showReorganizeBanner("Tab Groups permission is needed to move tabs between groups.", { error: true });
+          return;
+        }
+        chrome.runtime.sendMessage({ type: "OPEN_MOVE_TAB_PICKER" }).catch(() => {});
+      });
+      return;
+    }
+    if (e.code === "KeyK" && spotlightEnabled) {
+      e.preventDefault();
+      e.stopPropagation();
+      chrome.runtime.sendMessage({ type: "TRIGGER_SPOTLIGHT" }).catch(() => {});
+    }
+  }
+}, true);
+
 // --- Receive messages from content script ---
 
 chrome.runtime.onMessage.addListener((message) => {
   if (!message.relayed) return;
+
+  if (message.type === "OPEN_RENAME_TAB") {
+    openRenameTabModal(message.tabId);
+    return;
+  }
 
   if (message.type === "TEXT_SELECTED" && message.text) {
     Analytics.track("highlight_captured", { chars: message.text.length });

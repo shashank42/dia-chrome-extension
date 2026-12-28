@@ -120,7 +120,7 @@ async def get_stats(request: Request):
             return {"lookups": 0, "tokens": 0, "tokens_in": 0, "tokens_out": 0,
                     "days_active": 0, "streak": 0, "member_since": None, "plan": "free"}
 
-        where = "(" + " OR ".join(conds) + ") AND status = 'ok'"
+        where = "(" + " OR ".join(conds) + ") AND status = 'ok' AND (purpose IS NULL OR purpose = 'chat')"
         cur = await db.execute(
             f"SELECT COUNT(*) AS n, COALESCE(SUM(input_tokens),0) AS ti, "
             f"COALESCE(SUM(output_tokens),0) AS too, MIN(ts) AS first FROM llm_usage WHERE {where}",

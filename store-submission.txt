@@ -1,5 +1,5 @@
 ════════════════════════════════════════════════════════════════════
- DIA — CHROME WEB STORE SUBMISSION TEXT  (v1.2.0)
+ DIA — CHROME WEB STORE SUBMISSION TEXT  (v1.3.0)
  Each section below maps to one field in the Developer Dashboard.
  Copy-paste each part as-is. No "AI / chat / generative" wording (kept
  to the "look up the meaning" positioning for Paddle/store approval).
@@ -7,9 +7,9 @@
 
 
 ─────────────────────────────────────────────
-PART 1 — SHORT DESCRIPTION   (manifest, max 132 chars — already set)
+PART 1 — SHORT DESCRIPTION   (manifest, max 132 chars — 123 chars)
 ─────────────────────────────────────────────
-Select & directly start typing — no extra clicks. Ultra-smooth vs AI Browsers (eg. Dia Browser). Side panel. Digest emails - Daily.
+Select & directly start typing — no extra clicks. Ultra-smooth vs Dia Browser. Side panel, smart tab groups, daily digests.
 
 
 ─────────────────────────────────────────────
@@ -17,16 +17,20 @@ PART 2 — DETAILED DESCRIPTION   (Store listing → "Description")
 ─────────────────────────────────────────────
 Select & start typing — no extra clicks. That’s the core of Dia: highlight any text on a page and your next keystrokes go straight into Dia to look it up. No hunting for an input, no extra click.
 
-Dia is a reading companion that lives in your browser’s side panel. As a Dia Chrome extension it works everywhere Chrome runs — including Dia for Windows — a handy, lightweight reader. No setup. Highlight text on any webpage and instantly get clear definitions, context, and plain-language explanations, with clean formatting for math and code. Right-click “Look up with Dia” on a selection, or keep the side panel open and select on any site, including Kindle Cloud Reader and iframe-based pages.
+Dia is a reading and workspace companion that lives in your browser’s side panel. As a Dia Chrome extension it works everywhere Chrome runs — including Dia for Windows — a handy, lightweight reader with built-in tab organization. No setup. Highlight text on any webpage and instantly get clear definitions, context, and plain-language explanations, with clean formatting for math and code. Right-click “Look up with Dia” on a selection, or keep the side panel open and select on any site, including Kindle Cloud Reader and iframe-based pages.
+
+Keep your research window tidy too: reorganize open tabs into clean tab groups with one-click Undo, rename individual tabs to short custom titles, switch tabs with keyboard shortcuts, pick a tab group when opening a new tab, and jump across open tabs (plus optional browsing history and synced devices) with Spotlight search.
 
 Start with 2 free lookups — no credit card. Upgrade to Pro for unlimited use.
 
 Features:
 • Select text → start typing immediately (no extra click)
 • Instant meaning, definitions, and plain-language explanations
-• Persistent side panel
+• Persistent side panel with 7-day reading journal and daily digest emails
 • Clean formatting for math and code
 • Works on articles, docs, PDFs, and Kindle Cloud Reader
+• One-click smart tab grouping with Undo, custom tab renaming, and New Tab group picker
+• Quick Spotlight search across open tabs (and optionally history & synced devices)
 • 2 free lookups to try it, then Pro for unlimited
 • Won’t steal focus when you’re editing in a search box or form
 
@@ -34,29 +38,43 @@ Features:
 ─────────────────────────────────────────────
 PART 3 — SINGLE PURPOSE   (Privacy practices → "Single purpose")
 ─────────────────────────────────────────────
-Dia lets you highlight text on any web page and look up its meaning — definitions, context, and plain-language explanations — shown in a side panel.
+Dia is a browser reading and research workspace companion in Chrome's side panel: highlight any text on a webpage to look up its meaning, and keep your reading tabs organized with smart tab groups, custom tab names, and quick tab search.
 
 
 ─────────────────────────────────────────────
 PART 4 — PERMISSION JUSTIFICATIONS   (Privacy practices → one box each)
 ─────────────────────────────────────────────
 activeTab
-Reads the text the user highlights on the page they are currently viewing, so Dia can look up its meaning in the side panel.
+Reads the text the user highlights and inspects the current tab when the user triggers a lookup or tab action.
 
 sidePanel
-Displays Dia's reading panel alongside the current page.
+Displays Dia's reading lookup panel and tab-organization toolbar alongside the current page.
 
 storage
-Saves the user's settings, a local device identifier, and (when signed in) a session token — all stored locally in the browser.
+Saves the user's preferences, local device identifier, session token (when signed in), custom tab titles, and tab-reorganization undo snapshots locally in the browser.
 
 contextMenus
-Adds a right-click "Look up with Dia" option on selected text.
+Adds right-click menu options to look up selected text with Dia, rename the current tab, move the current tab to a group, or reorganize open tabs.
 
 scripting
-Injects a small text-selection listener so highlighting text and typing sends it to the panel — including on pages that were already open before the panel was used.
+Injects Dia's text-selection listener, in-page overlays (tab rename, tab group picker, Spotlight search), and custom tab title updates — including on tabs already open when Dia is installed or updated.
+
+tabs
+Switches between tabs via shortcuts, reads open tab titles and addresses to power Spotlight open-tab search and user-triggered tab reorganization (sending only stripped host + path, never query strings or hashes), and restores custom tab titles on reload.
 
 Host permission (<all_urls>)
-Dia works on any site the user chooses to read on, so it needs to read selected text and run its selection listener across all pages. It also connects to Dia's own backend to return each lookup.
+Dia works on any site the user reads on, so it needs to run its text-selection listener and in-page overlays across webpages, and connect to Dia's backend to return lookups and user-triggered tab-grouping plans.
+
+OPTIONAL PERMISSIONS (requested only on explicit user click):
+
+tabGroups (optional)
+Requested on click when the user uses tab-group features (Reorganize, Move tab to group, New Tab group picker, or opt-in auto-naming) so Dia can list, create, name, color, and update Chrome tab groups.
+
+history (optional)
+Requested on click inside Spotlight search or Settings so the user can search their local browsing history. History data stays entirely inside Chrome and is never sent to Dia's backend or any third party.
+
+sessions (optional)
+Requested on click inside Spotlight search or Settings so the user can search recently closed tabs and open tabs from their other signed-in Chrome devices. Session data stays entirely inside Chrome and is never sent to Dia's backend or any third party.
 
 
 ─────────────────────────────────────────────
@@ -72,11 +90,19 @@ scripts.)
 PART 6 — DATA COLLECTION   (Privacy practices → "What user data do you collect?")
 ─────────────────────────────────────────────
 Check these categories:
-• Personally identifiable information — email address (used for sign-in)
+• Personally identifiable information — email address (used for passwordless
+  sign-in and daily digest emails)
 • Authentication information — session token / sign-in state
-• Website content — the text the user highlights, plus the page URL/title,
-  sent to Dia's backend to generate the lookup
-• User activity — anonymous, content-free product-usage events (Mixpanel)
+• Website content — highlighted text and question sent to Dia's backend for
+  lookups; open tab titles sent only when the user clicks Reorganize or
+  explicitly opts into auto-naming new tab groups
+• Web history — source page URL/title accompanying a lookup (stored up to 7
+  days for the user's journal and daily digest); stripped open-tab host + path
+  (never query strings or hashes, never stored in history/digest) sent only
+  when the user clicks Reorganize or opts into auto-naming; optional local-only
+  browsing history and synced-device search never leaves the browser
+• User activity — anonymous, content-free product-usage events (Mixpanel:
+  counts, sizes, and timings only — never text, URLs, or tab titles)
 
 Certifications (check all three):
 • I do not sell or transfer user data to third parties (outside approved use cases)

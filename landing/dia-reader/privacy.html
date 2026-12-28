@@ -18,43 +18,67 @@
   <div class="wrap">
     <a class="back" href="/dia-reader/">← Dia Reader</a>
     <h1>Privacy Policy</h1>
-    <p class="muted">Last updated: June 24, 2026</p>
+    <p class="muted">Last updated: December 28, 2026</p>
 
     <h2>What Dia does</h2>
     <p>Dia Reader is a browser extension that lets you highlight text on any web page and instantly look
-    up what it means — definitions, context, and plain-language explanations. It runs on an online
-    service we operate; you do not need to provide any keys.</p>
+    up what it means — definitions, context, and plain-language explanations — alongside smart tab
+    grouping, tab renaming, and quick Spotlight search across your tabs. Its lookup and tab-grouping
+    features run on an online service we operate; you do not need to provide any keys.</p>
 
     <h2>Data we process</h2>
     <ul>
-      <li><strong>Account.</strong> If you sign in, we store your email address and verification
-      history to recognise you. Sign-in uses a one-time emailed code; we do not store passwords.</li>
-      <li><strong>The text you look up.</strong> When you request a lookup, the highlighted text and
-      your request are sent to our backend, which forwards them to a third-party text-processing
-      provider (OpenRouter) to produce your explanation. We log usage volume and cost per request for
-      billing and capacity planning. We do not sell your data.</li>
+      <li><strong>Account.</strong> If you sign in, we store your email address, timezone (for daily
+      digest delivery), and verification history to recognise you. Sign-in uses a one-time emailed
+      code; we do not store passwords.</li>
+      <li><strong>The text you look up.</strong> When you request a lookup, the highlighted text, your
+      request, that session's conversation, and the source page URL and title are sent to our backend,
+      which forwards them to a third-party text-processing provider (OpenRouter) to produce your
+      explanation. Lookup conversations are retained for 7 days to power your journal and daily digest
+      email, then automatically deleted. We log usage volume and cost per request for billing and
+      capacity planning. We do not sell your data.</li>
+      <li><strong>Tab grouping (only when you use it).</strong> When you click <em>Reorganize</em> (or
+      explicitly turn on <em>Auto-name new tab groups</em>, which is off by default), Dia sends open
+      tab titles and stripped page addresses (<strong>host and path only — never query strings or URL
+      hashes</strong>) to our backend and OpenRouter to generate group and tab names. Tab-grouping
+      requests are never written to your conversation history, journal, or daily digest emails; only
+      token counts and cost are logged.</li>
+      <li><strong>Optional Spotlight history &amp; synced devices (local only).</strong> Spotlight
+      searches your open tabs locally in your browser. Searching browsing history (<code>history</code>)
+      or recently closed tabs and synced tabs on your other signed-in devices (<code>sessions</code>)
+      is optional and only activated when you click to enable it. When enabled, history and device
+      session data are read locally inside Chrome and are never sent to our backend or any third party.</li>
+      <li><strong>Optional tab groups &amp; local tab state.</strong> Tab group management uses the
+      optional <code>tabGroups</code> permission requested on click. Custom tab titles and undo
+      snapshots are stored locally in Chrome's extension storage.</li>
       <li><strong>Usage counts.</strong> Per-device and per-account counters enforce the free-lookup
-      limit and your plan.</li>
+      limit, rate limits, and your plan.</li>
       <li><strong>Analytics.</strong> We use Mixpanel for anonymous product-usage events (e.g. app
-      opened, lookup requested, explanation shown). These contain counts, sizes, and timings only —
-      never your highlighted text or the explanations shown.</li>
+      opened, lookup requested, explanation shown, tabs reorganized). These contain counts, sizes, and
+      timings only — never your highlighted text, tab titles, URLs, or explanations.</li>
       <li><strong>Payments.</strong> Billing is handled by Paddle, our payment processor and merchant
       of record. Card details are entered on Paddle's checkout and are never seen or stored by us.</li>
     </ul>
 
     <h2>Where data goes</h2>
     <ul>
-      <li>Our backend (hosted by us) — receives the text you look up and account/usage data.</li>
-      <li><a href="https://openrouter.ai/privacy">OpenRouter</a> — produces the text explanation.</li>
-      <li><a href="https://resend.com/legal/privacy-policy">Resend</a> — sends your sign-in code email.</li>
+      <li>Our backend (hosted by us) — receives the text you look up, account/usage data, and (only
+      when you trigger tab grouping) open tab titles and host+path addresses.</li>
+      <li><a href="https://openrouter.ai/privacy">OpenRouter</a> — produces text explanations and
+      (when triggered) tab group/title suggestions.</li>
+      <li><a href="https://resend.com/legal/privacy-policy">Resend</a> — sends your sign-in code and
+      daily digest emails.</li>
       <li><a href="https://mixpanel.com/legal/privacy-policy">Mixpanel</a> — anonymous usage events.</li>
       <li><a href="https://www.paddle.com/legal/privacy">Paddle</a> — processes payments.</li>
     </ul>
 
     <h2>Your choices</h2>
-    <p>You can use Dia without signing in until your free lookups are used up. You can sign out at any
-    time from the side panel, which clears your session. To request account or data deletion, contact
-    us at <a href="mailto:support@naturaldevs.com">support@naturaldevs.com</a>.</p>
+    <p>You can use Dia without signing in until your free lookups are used up. Automatic tab-group
+    naming is off by default, and optional permissions (<code>tabGroups</code>, <code>history</code>,
+    <code>sessions</code>) are requested only when you click a feature that needs them and can be
+    revoked at any time in Chrome's extension settings. You can sign out at any time from the side
+    panel, which clears your session. To request account or data deletion, contact us at
+    <a href="mailto:support@naturaldevs.com">support@naturaldevs.com</a>.</p>
 
     <h2>Contact</h2>
     <p>Questions about this policy: <a href="mailto:support@naturaldevs.com">support@naturaldevs.com</a>.</p>

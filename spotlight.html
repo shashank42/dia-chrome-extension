@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dia Spotlight</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #101014;
+      color: #ededf2;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      font-size: 13.5px;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: #101014;
+    }
+    .top-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 16px;
+      background: #16161c;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      flex-shrink: 0;
+    }
+    .search-ico { color: #8b8b96; flex-shrink: 0; }
+    .top-bar input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #fff;
+      font-size: 15px;
+      font-family: inherit;
+    }
+    .top-bar input::placeholder { color: #6e6e7a; }
+    .scopes {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 7px 12px;
+      background: #131319;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      flex-shrink: 0;
+    }
+    .scope-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #8b8b96;
+      border-radius: 7px;
+      padding: 4px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .scope-btn:hover { color: #ededf2; background: rgba(255, 255, 255, 0.05); }
+    .scope-btn.active {
+      background: rgba(108, 140, 255, 0.18);
+      border-color: rgba(108, 140, 255, 0.42);
+      color: #fff;
+    }
+    .results {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .results::-webkit-scrollbar { width: 6px; }
+    .results::-webkit-scrollbar-track { background: transparent; }
+    .results::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 4px; }
+    .section-hdr {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+      color: #787886;
+      padding: 8px 10px 4px;
+    }
+    .section-hdr:first-child { padding-top: 2px; }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid transparent;
+      cursor: pointer;
+    }
+    .row:hover { background: #1a1a22; }
+    .row.selected {
+      background: rgba(108, 140, 255, 0.18);
+      border-color: rgba(108, 140, 255, 0.48);
+    }
+    .fav {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #8b8b96;
+    }
+    .main {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .title {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: #ededf2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .title mark {
+      background: rgba(108, 140, 255, 0.32);
+      color: #fff;
+      border-radius: 3px;
+      padding: 0 2px;
+    }
+    .sub {
+      font-size: 11.5px;
+      color: #828290;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.07);
+      color: #c8c8d4;
+      max-width: 130px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .pill.device { background: rgba(120, 217, 236, 0.14); color: #9be4f2; }
+    .pill.win { background: rgba(255, 255, 255, 0.06); color: #9a9aa8; font-weight: 500; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .dot.new {
+      width: 16px; height: 16px; border-radius: 5px;
+      background: rgba(108, 140, 255, 0.22); color: #a8beff;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700;
+    }
+    .dot.none { background: transparent; border: 1.5px dashed #70707c; width: 10px; height: 10px; }
+    .dot.blue { background: #8ab4f8; }
+    .dot.purple { background: #c58af9; }
+    .dot.cyan { background: #78d9ec; }
+    .dot.green { background: #81c995; }
+    .dot.orange { background: #fcad70; }
+    .dot.pink { background: #ff8bcb; }
+    .dot.yellow { background: #fdd663; }
+    .dot.red { background: #f28b82; }
+    .dot.grey { background: #bdc1c6; }
+    .time { font-size: 11px; color: #787886; flex-shrink: 0; }
+    .perm-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 6px 4px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #16161e;
+      border: 1px solid rgba(108, 140, 255, 0.28);
+      font-size: 13px;
+      color: #c8c8d4;
+    }
+    .perm-btn {
+      flex-shrink: 0;
+      background: #6c8cff;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .perm-btn:hover { opacity: 0.92; }
+    .empty {
+      padding: 28px 16px;
+      text-align: center;
+      color: #787886;
+      font-size: 13.5px;
+    }
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      background: #16161c;
+      font-size: 11px;
+      color: #8b8b96;
+      flex-shrink: 0;
+    }
+    kbd {
+      padding: 1px 5px; margin-right: 3px; border-radius: 4px;
+      background: #23232b; border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #ededf2; font-family: inherit; font-size: 10.5px; font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="card" role="dialog" aria-modal="true" aria-label="Dia Spotlight Search">
+    <div class="top-bar">
+      <svg class="search-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input type="text" id="spotlight-input" placeholder="Search tabs, history, and other devices…" autocomplete="off" spellcheck="false">
+    </div>
+    <div id="scopes" class="scopes"></div>
+    <div id="results" class="results" role="listbox"></div>
+    <div class="footer">
+      <span><kbd>↑</kbd><kbd>↓</kbd> navigate</span>
+      <span><kbd>tab</kbd> filter</span>
+      <span><kbd>↵</kbd> open</span>
+      <span><kbd>esc</kbd> close</span>
+    </div>
+  </div>
+  <script src="spotlight-page.js"></script>
+</body>
+</html>

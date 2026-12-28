@@ -6,10 +6,19 @@
   const LANDING = "https://www.naturaldevs.com/dia-reader/";
 
   function storageGet(keys) {
-    return new Promise((resolve) => chrome.storage.local.get(keys, resolve));
+    return new Promise((resolve) => {
+      chrome.storage.local.get(keys, (res) => {
+        resolve(chrome.runtime.lastError ? {} : (res || {}));
+      });
+    });
   }
   function storageSet(obj) {
-    return new Promise((resolve) => chrome.storage.local.set(obj, resolve));
+    return new Promise((resolve) => {
+      chrome.storage.local.set(obj, () => {
+        void chrome.runtime.lastError;
+        resolve();
+      });
+    });
   }
 
   let _deviceIdPromise = null;
@@ -100,21 +109,25 @@
   }
 
   // POST a conversation and return the raw streaming Response.
-  // opts: { sessionId, pageUrl, pageTitle } — for grouping + the daily digest.
+  // opts: { sessionId, pageUrl, pageTitle, purpose, tabAction }
   // Throws { paywall: true, ... } when the free tier is exhausted (HTTP 402).
   async function chat(messages, systemPrompt, opts) {
     opts = opts || {};
+    const body = {
+      messages,
+      system_prompt: systemPrompt,
+      session_id: opts.sessionId || null,
+      timezone: getTimezone(),
+      page_url: opts.pageUrl || null,
+      page_title: opts.pageTitle || null,
+    };
+    if (opts.purpose) body.purpose = opts.purpose;
+    if (opts.tabAction) body.tab_action = opts.tabAction;
+
     const resp = await fetch(API_BASE + "/api/chat", {
       method: "POST",
       headers: await authHeaders(),
-      body: JSON.stringify({
-        messages,
-        system_prompt: systemPrompt,
-        session_id: opts.sessionId || null,
-        timezone: getTimezone(),
-        page_url: opts.pageUrl || null,
-        page_title: opts.pageTitle || null,
-      }),
+      body: JSON.stringify(body),
     });
     if (resp.status === 402) {
       const info = await resp.json().catch(() => ({}));
@@ -130,6 +143,36 @@
     return resp;
   }
 
+  // Convenience helper that collects the full streamed text from /api/chat.
+  async function complete(messages, systemPrompt, opts) {
+    const resp = await chat(messages, systemPrompt, opts);
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let fullText = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith("data: ")) continue;
+        const data = trimmed.slice(6);
+        if (data === "[DONE]") break;
+        try {
+          const parsed = JSON.parse(data);
+          const delta = parsed.choices?.[0]?.delta?.content;
+          if (delta) fullText += delta;
+        } catch (_) {}
+      }
+    }
+    return fullText;
+  }
+
   function checkoutUrl(email, uid) {
     const params = new URLSearchParams();
     params.set("checkout", "1");
@@ -141,12 +184,12 @@
   function openCheckout(email, uid) {
     const url = checkoutUrl(email, uid);
     if (chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url });
-    else window.open(url, "_blank");
+    else if (typeof window !== "undefined") window.open(url, "_blank");
   }
 
-  window.DiaAPI = {
+  globalThis.DiaAPI = {
     API_BASE, LANDING,
     getDeviceId, getToken, setToken, clearToken,
-    sendCode, verifyCode, getMe, getStats, sendFeedback, logout, chat, openCheckout, checkoutUrl,
+    sendCode, verifyCode, getMe, getStats, sendFeedback, logout, chat, complete, openCheckout, checkoutUrl,
   };
 })();

@@ -72,6 +72,10 @@ class Settings:
     # cap is the primary gate; this only bounds scripted abuse). Generous so
     # shared NATs aren't blocked for normal use.
     ip_daily_free_limit: int = int(os.getenv("IP_DAILY_FREE_LIMIT", "20"))
+    # Daily rate limits for automatic tab-group naming (never consumes free_usage).
+    tabs_auto_daily_limit: int = int(os.getenv("TABS_AUTO_DAILY_LIMIT", "20"))
+    tabs_auto_pro_daily_limit: int = int(os.getenv("TABS_AUTO_PRO_DAILY_LIMIT", "100"))
+    tabs_auto_ip_daily_limit: int = int(os.getenv("TABS_AUTO_IP_DAILY_LIMIT", "40"))
 
     # JWT lifetime (days). Tokens carry an exp claim; expired tokens are rejected.
     jwt_ttl_days: int = int(os.getenv("JWT_TTL_DAYS", "30"))

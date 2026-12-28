@@ -18,15 +18,130 @@
     </section>
 
     <form id="settings-form">
-      <div class="field">
-        <label for="systemPrompt">System Prompt</label>
-        <textarea id="systemPrompt" rows="5" placeholder="You are a helpful assistant…"></textarea>
-      </div>
+      <section class="settings-section">
+        <h2 class="section-title">Search Panel</h2>
+        <div class="field">
+          <label>Open Dia panel automatically</label>
+          <div class="segmented" id="panel-open-mode" role="radiogroup" aria-label="When to open Dia search panel">
+            <button type="button" class="seg-btn" data-mode="keywords" role="radio" aria-checked="false">
+              On keywords
+            </button>
+            <button type="button" class="seg-btn" data-mode="text" role="radio" aria-checked="false">
+              On any text
+            </button>
+            <button type="button" class="seg-btn" data-mode="manual" role="radio" aria-checked="false">
+              Manual only
+            </button>
+          </div>
+          <p id="panel-mode-desc" class="field-hint"></p>
+        </div>
+      </section>
 
-      <div class="actions">
-        <button type="submit" class="btn-primary">Save Settings</button>
-        <span id="status" class="status"></span>
-      </div>
+      <section class="settings-section">
+        <h2 class="section-title">Tab Organization (Rex-style)</h2>
+        <div class="field">
+          <label>On New Tab (⌘T)</label>
+          <div class="segmented" id="new-tab-mode" role="radiogroup" aria-label="New Tab behavior">
+            <button type="button" class="seg-btn" data-newtab="picker" role="radio" aria-checked="false">
+              Group picker
+            </button>
+            <button type="button" class="seg-btn" data-newtab="new-group" role="radio" aria-checked="false">
+              New group
+            </button>
+            <button type="button" class="seg-btn" data-newtab="off" role="radio" aria-checked="false">
+              Default Chrome
+            </button>
+          </div>
+          <p id="new-tab-mode-desc" class="field-hint"></p>
+        </div>
+
+        <div class="toggle-list">
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="toggle-title">Auto-name new tab groups</div>
+              <div class="toggle-desc">Automatically name a newly created tab group once its tab loads a page (off by default).</div>
+            </div>
+            <button type="button" id="toggle-auto-name" class="switch" role="switch" aria-checked="false" aria-label="Auto-name new tab groups"></button>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="toggle-title">Clean up tab titles when reorganizing</div>
+              <div class="toggle-desc">Shorten long titles and paper IDs into concise names alongside tab groups.</div>
+            </div>
+            <button type="button" id="toggle-rename-tabs" class="switch" role="switch" aria-checked="true" aria-label="Clean up tab titles when reorganizing"></button>
+          </div>
+
+          <div class="toggle-row">
+            <div class="toggle-copy">
+              <div class="toggle-title">Enable ⌃⌥K Spotlight Search</div>
+              <div class="toggle-desc">Search open tabs, and optionally browsing history and synced tabs on other devices.</div>
+            </div>
+            <button type="button" id="toggle-spotlight" class="switch" role="switch" aria-checked="true" aria-label="Enable Spotlight Search"></button>
+          </div>
+        </div>
+
+        <div class="inline-actions">
+          <button type="button" id="reorganize-now-btn" class="btn-secondary">Reorganize tabs now</button>
+          <button type="button" id="reset-titles-btn" class="btn-secondary">Reset renamed tab titles</button>
+          <button type="button" id="spotlight-perms-btn" class="btn-secondary">Enable History &amp; Devices search</button>
+          <span id="tab-action-status" class="status"></span>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h2 class="section-title">Tab Navigation Shortcuts</h2>
+        <div class="shortcut-card">
+          <div class="shortcut-row">
+            <span>Show Next Tab</span>
+            <div class="kbd-group">
+              <kbd>⌃⌘↓</kbd>
+              <kbd>⌃⌥↓</kbd>
+            </div>
+          </div>
+          <div class="shortcut-row">
+            <span>Show Previous Tab</span>
+            <div class="kbd-group">
+              <kbd>⌃⌘↑</kbd>
+              <kbd>⌃⌥↑</kbd>
+            </div>
+          </div>
+          <div class="shortcut-row">
+            <span>Rename Active Tab</span>
+            <div class="kbd-group">
+              <kbd>⌃⌥R</kbd>
+            </div>
+          </div>
+          <div class="shortcut-row">
+            <span>Move Tab to Group</span>
+            <div class="kbd-group">
+              <kbd>⌃⌥M</kbd>
+            </div>
+          </div>
+          <div class="shortcut-row">
+            <span>Spotlight Search (Tabs, History, Devices)</span>
+            <div class="kbd-group">
+              <kbd>⌃⌥K</kbd>
+            </div>
+          </div>
+        </div>
+        <div class="inline-actions">
+          <button type="button" id="open-shortcuts-btn" class="btn-secondary">Customize extension shortcuts</button>
+        </div>
+      </section>
+
+      <section class="settings-section">
+        <h2 class="section-title">Assistant</h2>
+        <div class="field">
+          <label for="systemPrompt">System Prompt</label>
+          <textarea id="systemPrompt" rows="5" placeholder="You are a helpful assistant…"></textarea>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn-primary">Save Settings</button>
+          <span id="status" class="status"></span>
+        </div>
+      </section>
     </form>
   </div>
 

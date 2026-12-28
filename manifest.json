@@ -1,14 +1,20 @@
 {
   "manifest_version": 3,
   "name": "Dia",
-  "version": "1.2.0",
-  "description": "Select & directly start typing — no extra clicks. Ultra-smooth vs AI Browsers (eg. Dia Browser). Side panel. Digest emails - Daily.",
+  "version": "1.3.0",
+  "description": "Select & directly start typing — no extra clicks. Ultra-smooth vs Dia Browser. Side panel, smart tab groups, daily digests.",
   "permissions": [
     "activeTab",
     "sidePanel",
     "storage",
     "contextMenus",
-    "scripting"
+    "scripting",
+    "tabs"
+  ],
+  "optional_permissions": [
+    "tabGroups",
+    "history",
+    "sessions"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -30,6 +36,26 @@
   "options_ui": {
     "page": "options.html",
     "open_in_tab": true
+  },
+  "commands": {
+    "next-tab": {
+      "description": "Switch to next tab"
+    },
+    "prev-tab": {
+      "description": "Switch to previous tab"
+    },
+    "reorganize-tabs": {
+      "description": "Reorganize tabs into groups"
+    },
+    "rename-tab": {
+      "description": "Rename the active tab"
+    },
+    "move-tab-to-group": {
+      "description": "Move active tab to another tab group"
+    },
+    "spotlight-search": {
+      "description": "Open Dia Spotlight search (tabs, history, devices)"
+    }
   },
   "action": {
     "default_title": "Open Dia",

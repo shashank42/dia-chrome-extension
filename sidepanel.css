@@ -45,32 +45,6 @@ header {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent);
 }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-
-.brand-mark {
-  width: 26px;
-  height: 26px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  color: #fff;
-  font-weight: 800;
-  font-size: 15px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 10px rgba(108, 140, 255, 0.35);
-}
-
-.brand-name {
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-}
-
 .header-actions {
   display: flex;
   gap: 2px;
@@ -508,8 +482,139 @@ footer {
 
 .modal-close:hover { color: var(--text); }
 
-/* Header now holds only actions — the app name/icon lives in Chrome's panel bar */
-header { justify-content: flex-end; }
+/* Header holds Reorganize + Rename on the left and actions on the right */
+header { justify-content: space-between; }
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  cursor: pointer;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+}
+
+.icon-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.icon-btn:active { transform: scale(0.92); }
+
+.reorganize-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(108, 140, 255, 0.3);
+  background: var(--accent-soft);
+  color: #cdd9ff;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s, opacity 0.15s;
+}
+
+.reorganize-btn:hover {
+  background: rgba(108, 140, 255, 0.24);
+  border-color: rgba(108, 140, 255, 0.55);
+  color: #fff;
+}
+
+.reorganize-btn:active { transform: scale(0.96); }
+.reorganize-btn:disabled { opacity: 0.6; cursor: wait; }
+
+.reorganize-btn.loading .reorganize-icon {
+  animation: diaSpin 1s linear infinite;
+}
+
+@keyframes diaSpin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.reorganize-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+  flex-shrink: 0;
+  animation: fadeIn 0.16s ease-out;
+}
+
+.reorganize-banner.hidden { display: none; }
+.reorganize-banner.error {
+  background: rgba(255, 107, 107, 0.1);
+  border-bottom-color: rgba(255, 107, 107, 0.28);
+  color: var(--danger);
+}
+
+#reorganize-banner-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.4;
+}
+
+.reorganize-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.banner-action {
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.banner-action:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.banner-action.hidden { display: none; }
+#rename-tab-reset-btn.hidden { display: none; }
+
+.banner-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+  border-radius: 5px;
+}
+
+.banner-close:hover { color: var(--text); background: var(--surface-hover); }
 
 /* Danger / destructive button */
 .btn-danger {
