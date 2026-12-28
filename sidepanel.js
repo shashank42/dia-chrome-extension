@@ -241,7 +241,7 @@ contextDismiss.addEventListener("click", hideContext);
 
 // --- LLM Streaming ---
 
-async function streamLLM(messages, systemPrompt, opts) {
+async function streamLLM(messages, systemPrompt, opts, pendingTurn) {
   isStreaming = true;
   sendBtn.disabled = true;
 
@@ -300,9 +300,21 @@ async function streamLLM(messages, systemPrompt, opts) {
   } catch (err) {
     msgDiv.remove();
     if (err && err.paywall) {
-      // Free tier exhausted — restore the unsent turn and show the paywall.
-      convo.pop();
+      // Free tier exhausted — remove the orphaned bubble, restore the unsent turn, and show the paywall.
+      if (convo.length && convo[convo.length - 1].role === "user") convo.pop();
       persistConvo();
+      if (pendingTurn && pendingTurn.userMsgDiv) pendingTurn.userMsgDiv.remove();
+      if (!convo.length && welcome) welcome.style.display = "";
+      if (pendingTurn) {
+        if (!chatInput.value && pendingTurn.text) {
+          chatInput.value = pendingTurn.text;
+          autoResize();
+        }
+        if (!currentContext && pendingTurn.context) {
+          showContext(pendingTurn.context);
+        }
+        saveDraft();
+      }
       Analytics.track("paywall_shown", { reason: "free_limit", info: err.info || {} });
       showPaywall();
     } else {
@@ -321,12 +333,13 @@ async function streamLLM(messages, systemPrompt, opts) {
 // --- Send message ---
 
 async function sendMessage() {
+  if (panelInitPromise) await panelInitPromise;
   const text = chatInput.value.trim();
   if (!text || isStreaming) return;
 
   const contextSnippet = currentContext;
 
-  addMessage("user", text, contextSnippet);
+  const userMsgDiv = addMessage("user", text, contextSnippet);
   chatInput.value = "";
   autoResize();
   hideContext();
@@ -345,11 +358,16 @@ async function sendMessage() {
   const systemPrompt = settings.systemPrompt || DEFAULT_SETTINGS.systemPrompt;
   const pageInfo = await getPageInfo();
 
-  await streamLLM(apiMessages(), systemPrompt, {
-    sessionId,
-    pageUrl: pageInfo.url,
-    pageTitle: pageInfo.title,
-  });
+  await streamLLM(
+    apiMessages(),
+    systemPrompt,
+    {
+      sessionId,
+      pageUrl: pageInfo.url,
+      pageTitle: pageInfo.title,
+    },
+    { userMsgDiv, text, context: contextSnippet }
+  );
 }
 
 sendBtn.addEventListener("click", sendMessage);
@@ -365,6 +383,7 @@ chatInput.addEventListener("keydown", (e) => {
 
 function autoResize() {
   chatInput.style.height = "auto";
+  if (!chatInput.value) return;
   chatInput.style.height = Math.min(chatInput.scrollHeight, 200) + "px";
   // Keep the caret / last line visible while growing or after the cap is hit.
   chatInput.scrollTop = chatInput.scrollHeight;
@@ -388,8 +407,8 @@ function restoreDraft() {
       chrome.storage.local.get({ dia_draft: null }, (res) => {
         const d = res && res.dia_draft;
         if (d) {
-          if (d.text) { chatInput.value = d.text; autoResize(); }
-          if (d.context) showContext(d.context);
+          if (d.text && !chatInput.value) { chatInput.value = d.text; autoResize(); }
+          if (d.context && !currentContext) showContext(d.context);
         }
         resolve();
       });
@@ -580,6 +599,16 @@ const renameTabResetBtn = document.getElementById("rename-tab-reset-btn");
 const renameTabStatus = document.getElementById("rename-tab-status");
 let renameTargetTabId = null;
 
+const renamePopupParam = new URLSearchParams(location.search).get("renameTabId");
+const renamePopupTabId = renamePopupParam !== null && /^\d+$/.test(renamePopupParam)
+  ? Number(renamePopupParam)
+  : null;
+
+function closeRenameModal() {
+  hide(renameTabModal);
+  if (renamePopupTabId !== null) window.close();
+}
+
 async function openRenameTabModal(tabId) {
   renameTabStatus.textContent = "";
   renameTargetTabId = typeof tabId === "number" ? tabId : null;
@@ -589,7 +618,17 @@ async function openRenameTabModal(tabId) {
       tabId: renameTargetTabId !== null ? renameTargetTabId : undefined,
     });
     if (!info || !info.ok) {
-      showReorganizeBanner((info && info.error) || "No active tab found.", { error: true });
+      const msg = (info && info.error) || "No active tab found.";
+      if (renamePopupTabId !== null) {
+        renameTabInput.value = "";
+        renameTabInput.disabled = true;
+        renameTabSaveBtn.disabled = true;
+        renameTabResetBtn.classList.add("hidden");
+        renameTabSub.textContent = msg;
+        show(renameTabModal);
+      } else {
+        showReorganizeBanner(msg, { error: true });
+      }
       return;
     }
     renameTargetTabId = info.tabId;
@@ -617,7 +656,16 @@ async function openRenameTabModal(tabId) {
       setTimeout(focusRename, 140);
     }
   } catch (err) {
-    showReorganizeBanner("Could not inspect active tab.", { error: true });
+    if (renamePopupTabId !== null) {
+      renameTabInput.value = "";
+      renameTabInput.disabled = true;
+      renameTabSaveBtn.disabled = true;
+      renameTabResetBtn.classList.add("hidden");
+      renameTabSub.textContent = "Could not inspect active tab.";
+      show(renameTabModal);
+    } else {
+      showReorganizeBanner("Could not inspect active tab.", { error: true });
+    }
   }
 }
 
@@ -653,7 +701,7 @@ renameTabSaveBtn?.addEventListener("click", async () => {
     });
     if (res && res.ok) {
       Analytics.track("tab_renamed_manually");
-      hide(renameTabModal);
+      closeRenameModal();
     } else {
       renameTabStatus.textContent = (res && res.error) || "Could not rename tab.";
     }
@@ -672,7 +720,7 @@ renameTabResetBtn?.addEventListener("click", async () => {
       tabId: renameTargetTabId !== null ? renameTargetTabId : undefined,
       title: "",
     });
-    hide(renameTabModal);
+    closeRenameModal();
   } finally {
     renameTabResetBtn.disabled = false;
   }
@@ -683,12 +731,17 @@ renameTabInput?.addEventListener("keydown", (e) => {
     e.preventDefault();
     renameTabSaveBtn.click();
   } else if (e.key === "Escape") {
-    hide(renameTabModal);
+    closeRenameModal();
   }
 });
 
 // Rex-style tab shortcuts even when focus is inside the side panel.
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && renameTabModal && !renameTabModal.classList.contains("hidden")) {
+    e.preventDefault();
+    closeRenameModal();
+    return;
+  }
   if (
     e.ctrlKey &&
     !e.shiftKey &&
@@ -735,28 +788,73 @@ document.addEventListener("keydown", (e) => {
 
 // --- Receive messages from content script ---
 
-chrome.runtime.onMessage.addListener((message) => {
-  if (!message.relayed) return;
+let panelWindowId = null;
+let panelTabId = null;
+let panelReady = false;
+let panelInitPromise = null;
+const handledSelectionIds = new Set();
+const handledRenameIds = new Set();
+
+if (chrome.tabs && chrome.tabs.onActivated) {
+  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
+    if (panelWindowId !== null && windowId === panelWindowId) {
+      panelTabId = tabId;
+    }
+  });
+}
+
+function handleTextSelectedMessage(message) {
+  if (!message || !message.text) return;
+  if (message.selectionId) {
+    if (handledSelectionIds.has(message.selectionId)) return;
+    handledSelectionIds.add(message.selectionId);
+  }
+  Analytics.track("highlight_captured", { chars: message.text.length });
+  if (message.pageUrl) {
+    currentPageUrl = message.pageUrl;
+    currentPageTitle = message.pageTitle || null;
+  }
+  showContext(message.text);
+  saveDraft();
+  // Don't wipe whatever the user has already typed when they select new text.
+  autoResize();
+  chatInput.focus();
+  setTimeout(() => chatInput.focus(), 50);
+  setTimeout(() => chatInput.focus(), 150);
+  setTimeout(() => chatInput.focus(), 300);
+}
+
+function handleOpenRenameMessage(message) {
+  if (!message) return;
+  if (message.renameId) {
+    if (handledRenameIds.has(message.renameId)) return;
+    handledRenameIds.add(message.renameId);
+  }
+  openRenameTabModal(message.tabId);
+}
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message || !message.relayed || renamePopupTabId !== null) return;
 
   if (message.type === "OPEN_RENAME_TAB") {
-    openRenameTabModal(message.tabId);
+    if (!panelReady || (typeof message.tabId === "number" && message.tabId !== panelTabId)) {
+      return;
+    }
+    handleOpenRenameMessage(message);
+    sendResponse({ handled: true });
     return;
   }
 
   if (message.type === "TEXT_SELECTED" && message.text) {
-    Analytics.track("highlight_captured", { chars: message.text.length });
-    if (message.pageUrl) {
-      currentPageUrl = message.pageUrl;
-      currentPageTitle = message.pageTitle || null;
+    if (!panelReady || (typeof message.tabId === "number" && message.tabId !== panelTabId)) {
+      return;
     }
-    showContext(message.text);
-    saveDraft();
-    // Don't wipe whatever the user has already typed when they select new text.
-    autoResize();
-    chatInput.focus();
-    setTimeout(() => chatInput.focus(), 50);
-    setTimeout(() => chatInput.focus(), 150);
-    setTimeout(() => chatInput.focus(), 300);
+    handleTextSelectedMessage(message);
+    sendResponse({ handled: true });
+    return;
+  }
+
+  if (panelTabId !== null && typeof message.tabId === "number" && message.tabId !== panelTabId) {
     return;
   }
 
@@ -1001,10 +1099,19 @@ feedbackRateBtn?.addEventListener("click", () => {
 
 // Generic modal dismiss (overlay click + [data-close] buttons)
 document.querySelectorAll(".modal-overlay").forEach((overlay) => {
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) hide(overlay); });
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) {
+      if (overlay === renameTabModal) closeRenameModal();
+      else hide(overlay);
+    }
+  });
 });
 document.querySelectorAll("[data-close]").forEach((btn) => {
-  btn.addEventListener("click", () => hide(document.getElementById(btn.getAttribute("data-close"))));
+  btn.addEventListener("click", () => {
+    const target = document.getElementById(btn.getAttribute("data-close"));
+    if (target === renameTabModal) closeRenameModal();
+    else hide(target);
+  });
 });
 
 // Refresh plan/usage when the panel regains focus (e.g. back from a checkout tab).
@@ -1012,11 +1119,41 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && account && account.id) refreshAccount();
 });
 
-// --- Analytics: panel session start ---
+// --- Panel startup / handshake ---
 
-Analytics.track("app_opened");
-refreshAccount();
+if (renamePopupTabId !== null) {
+  openRenameTabModal(renamePopupTabId);
+} else {
+  Analytics.track("app_opened");
+  refreshAccount();
 
-// Restore the in-progress conversation + draft so closing/reopening the panel
-// (or it reloading) continues the same chat instead of starting fresh.
-restoreConvo().then(restoreDraft);
+  panelInitPromise = (async () => {
+    try {
+      const [win, tabs] = await Promise.all([
+        chrome.windows.getCurrent(),
+        chrome.tabs.query({ active: true, currentWindow: true }),
+      ]);
+      if (win) panelWindowId = win.id;
+      if (tabs && tabs[0]) panelTabId = tabs[0].id;
+    } catch (_) {}
+
+    await restoreConvo();
+    await restoreDraft();
+
+    panelReady = true;
+    if (typeof panelTabId === "number") {
+      try {
+        const pending = await chrome.runtime.sendMessage({
+          type: "SIDEPANEL_READY",
+          tabId: panelTabId,
+        });
+        if (pending && pending.selection) {
+          handleTextSelectedMessage(pending.selection);
+        }
+        if (pending && pending.rename) {
+          handleOpenRenameMessage(pending.rename);
+        }
+      } catch (_) {}
+    }
+  })();
+}

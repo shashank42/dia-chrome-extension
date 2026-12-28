@@ -414,12 +414,14 @@
 
     // Try messaging content.js first (installs MutationObserver so SPAs keep the title).
     try {
-      await chrome.tabs.sendMessage(tab.id, {
+      const res = await chrome.tabs.sendMessage(tab.id, {
         type: "DIA_SET_TAB_TITLE",
         title: cleanTitle,
       });
-      await saveTabTitleEntry(tab.id, buildEntry);
-      return true;
+      if (res && res.ok) {
+        await saveTabTitleEntry(tab.id, buildEntry);
+        return true;
+      }
     } catch (_) {
       // content.js may not be injected yet — inject and retry, or set directly.
     }
@@ -429,12 +431,14 @@
         target: { tabId: tab.id },
         files: ["content.js"],
       });
-      await chrome.tabs.sendMessage(tab.id, {
+      const res = await chrome.tabs.sendMessage(tab.id, {
         type: "DIA_SET_TAB_TITLE",
         title: cleanTitle,
       });
-      await saveTabTitleEntry(tab.id, buildEntry);
-      return true;
+      if (res && res.ok) {
+        await saveTabTitleEntry(tab.id, buildEntry);
+        return true;
+      }
     } catch (_) {
       try {
         await chrome.scripting.executeScript({

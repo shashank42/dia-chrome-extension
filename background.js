@@ -29,9 +29,121 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 let spotlightPopupWinId = null;
+let renamePopupWinId = null;
+
+const EXT_ORIGIN_PREFIX = chrome.runtime.getURL("");
+const PENDING_TTL_MS = 15000;
+const PDF_TABS_KEY = "dia_pdf_tabs";
+
+let pendingSeq = 0;
+const pendingSelectionByTab = new Map(); // tabId -> { payload, createdAt }
+const pendingRenameByTab = new Map(); // tabId -> { payload, createdAt }
+const pdfTabIds = new Set();
+
+function isExtensionPageSender(sender) {
+  return !!(
+    sender &&
+    sender.id === chrome.runtime.id &&
+    typeof sender.url === "string" &&
+    sender.url.startsWith(EXT_ORIGIN_PREFIX)
+  );
+}
+
+function resolveSenderWindowId(sender, message) {
+  if (isExtensionPageSender(sender) && typeof message.windowId === "number" && Number.isFinite(message.windowId)) {
+    return message.windowId;
+  }
+  return sender && sender.tab && typeof sender.tab.windowId === "number"
+    ? sender.tab.windowId
+    : null;
+}
+
+function resolveSenderTabId(sender, message) {
+  if (isExtensionPageSender(sender) && typeof message.tabId === "number" && Number.isFinite(message.tabId)) {
+    return message.tabId;
+  }
+  return sender && sender.tab && typeof sender.tab.id === "number"
+    ? sender.tab.id
+    : null;
+}
+
+function stripHash(url) {
+  if (!url) return "";
+  try {
+    const u = new URL(url);
+    u.hash = "";
+    return u.toString();
+  } catch (_) {
+    return String(url).split("#")[0];
+  }
+}
+
+function persistPdfTabIds() {
+  if (!chrome.storage || !chrome.storage.session) return;
+  chrome.storage.session.set({ [PDF_TABS_KEY]: Array.from(pdfTabIds) }, () => {
+    void chrome.runtime.lastError;
+  });
+}
+
+if (chrome.storage && chrome.storage.session) {
+  chrome.storage.session.get({ [PDF_TABS_KEY]: [] }, (res) => {
+    if (!chrome.runtime.lastError && res && Array.isArray(res[PDF_TABS_KEY])) {
+      for (const id of res[PDF_TABS_KEY]) {
+        if (typeof id === "number") pdfTabIds.add(id);
+      }
+    }
+  });
+}
+
+function markPdfTab(tabId) {
+  if (typeof tabId !== "number") return;
+  if (!pdfTabIds.has(tabId)) {
+    pdfTabIds.add(tabId);
+    persistPdfTabIds();
+  }
+}
+
+function clearPdfTab(tabId) {
+  if (pdfTabIds.delete(tabId)) persistPdfTabIds();
+}
 
 function relay(message) {
   chrome.runtime.sendMessage(message).catch(() => {});
+}
+
+function openSidePanelWithSelection(tab, selectionMsg) {
+  if (!tab || !tab.id) return Promise.resolve(false);
+  const tabId = tab.id;
+  const selectionId = `${Date.now()}-${++pendingSeq}`;
+  const payload = {
+    ...selectionMsg,
+    type: "TEXT_SELECTED",
+    tabId,
+    selectionId,
+    relayed: true,
+  };
+  pendingSelectionByTab.set(tabId, { payload, createdAt: Date.now() });
+
+  // Must be called synchronously inside the user gesture.
+  return chrome.sidePanel.open({ tabId }).then(() => {
+    const cur = pendingSelectionByTab.get(tabId);
+    if (!cur || cur.payload.selectionId !== selectionId) return true;
+    return chrome.runtime.sendMessage(payload).then((res) => {
+      if (res && res.handled) {
+        const latest = pendingSelectionByTab.get(tabId);
+        if (latest && latest.payload.selectionId === selectionId) {
+          pendingSelectionByTab.delete(tabId);
+        }
+      }
+      return true;
+    }).catch(() => true);
+  }).catch(() => {
+    const latest = pendingSelectionByTab.get(tabId);
+    if (latest && latest.payload.selectionId === selectionId) {
+      pendingSelectionByTab.delete(tabId);
+    }
+    return false;
+  });
 }
 
 function replyAsync(fn, sendResponse) {
@@ -95,21 +207,63 @@ chrome.runtime.onInstalled.addListener(() => {
   injectIntoOpenTabs();
 });
 
+async function openRenamePopup(tabId) {
+  if (renamePopupWinId !== null) {
+    await chrome.windows.remove(renamePopupWinId).catch(() => {});
+    renamePopupWinId = null;
+  }
+  try {
+    const win = await chrome.windows.create({
+      url: chrome.runtime.getURL(`sidepanel.html?renameTabId=${encodeURIComponent(tabId)}`),
+      type: "popup",
+      width: 380,
+      height: 320,
+      focused: true,
+    });
+    renamePopupWinId = win ? win.id : null;
+    return { ok: !!win, usedRenamePopup: !!win };
+  } catch (_) {
+    return { ok: false, error: "Could not open rename dialog for this tab." };
+  }
+}
+
 function openRenameInSidePanel(tabId) {
+  const renameId = `${Date.now()}-${++pendingSeq}`;
+  const payload = { type: "OPEN_RENAME_TAB", tabId, renameId, relayed: true };
+  pendingRenameByTab.set(tabId, { payload, createdAt: Date.now() });
+
+  // Call chrome.sidePanel.open synchronously to preserve the user gesture;
+  // if Chrome rejects (e.g. gesture expired after awaiting a non-.pdf PDF check),
+  // fall back to a dedicated rename popup window.
   return chrome.sidePanel.open({ tabId }).then(() => {
-    setTimeout(() => {
-      relay({ type: "OPEN_RENAME_TAB", tabId, relayed: true });
-    }, 250);
-    return { ok: true, usedSidePanel: true };
-  }).catch(() => ({ ok: false, fallbackSidePanel: true }));
+    const cur = pendingRenameByTab.get(tabId);
+    if (!cur || cur.payload.renameId !== renameId) {
+      return { ok: true, usedSidePanel: true };
+    }
+    return chrome.runtime.sendMessage(payload).then((res) => {
+      if (res && res.handled) {
+        const latest = pendingRenameByTab.get(tabId);
+        if (latest && latest.payload.renameId === renameId) {
+          pendingRenameByTab.delete(tabId);
+        }
+      }
+      return { ok: true, usedSidePanel: true };
+    }).catch(() => ({ ok: true, usedSidePanel: true }));
+  }).catch(() => {
+    const latest = pendingRenameByTab.get(tabId);
+    if (latest && latest.payload.renameId === renameId) {
+      pendingRenameByTab.delete(tabId);
+    }
+    return openRenamePopup(tabId);
+  });
 }
 
 function triggerRenameTab(tab) {
   if (!tab || !tab.id) return Promise.resolve({ ok: false });
 
-  // Non-injectable pages (chrome://, extension pages, Web Store, .pdf):
+  // Non-injectable pages (chrome://, extension pages, Web Store, .pdf, or known PDF tabs):
   // call sidePanel.open synchronously BEFORE any await so Chrome keeps the user gesture.
-  if (!TabOrganizer.isOverlayInjectableUrl(tab.url || "")) {
+  if (!TabOrganizer.isOverlayInjectableUrl(tab.url || "") || pdfTabIds.has(tab.id)) {
     return openRenameInSidePanel(tab.id);
   }
 
@@ -125,6 +279,7 @@ function triggerRenameTab(tab) {
     try {
       const res = await chrome.tabs.sendMessage(tab.id, payload);
       if (res && res.ok) return { ok: true };
+      if (res && res.isPdf) markPdfTab(tab.id);
     } catch (_) {
       try {
         await chrome.scripting.executeScript({
@@ -133,6 +288,7 @@ function triggerRenameTab(tab) {
         });
         const res = await chrome.tabs.sendMessage(tab.id, payload);
         if (res && res.ok) return { ok: true };
+        if (res && res.isPdf) markPdfTab(tab.id);
       } catch (_) {}
     }
 
@@ -221,18 +377,12 @@ async function triggerSpotlight(tab, opts) {
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "ask-dia" && tab && tab.id) {
-    chrome.sidePanel.open({ tabId: tab.id }).then(() => {
-      setTimeout(() => {
-        relay({
-          type: "TEXT_SELECTED",
-          text: info.selectionText,
-          pageUrl: tab.url,
-          pageTitle: tab.title,
-          manual: true,
-          relayed: true,
-        });
-      }, 300);
-    }).catch(() => {});
+    openSidePanelWithSelection(tab, {
+      text: info.selectionText,
+      pageUrl: tab.url,
+      pageTitle: tab.title,
+      manual: true,
+    });
     return;
   }
 
@@ -262,15 +412,24 @@ chrome.tabs.onActivated.addListener(({ tabId, windowId }) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.url || changeInfo.status === "loading") {
+    pendingSelectionByTab.delete(tabId);
+    pendingRenameByTab.delete(tabId);
+    clearPdfTab(tabId);
+  }
   TabOrganizer.handleTabUpdated(tabId, changeInfo, tab);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  pendingSelectionByTab.delete(tabId);
+  pendingRenameByTab.delete(tabId);
+  clearPdfTab(tabId);
   TabOrganizer.handleTabRemoved(tabId);
 });
 
 chrome.windows.onRemoved.addListener((windowId) => {
   if (windowId === spotlightPopupWinId) spotlightPopupWinId = null;
+  if (windowId === renamePopupWinId) renamePopupWinId = null;
   TabOrganizer.handleWindowRemoved(windowId);
 });
 
@@ -338,37 +497,74 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return;
   }
 
+  if (message.type === "SIDEPANEL_READY") {
+    if (!isExtensionPageSender(sender)) return;
+    const tabId = typeof message.tabId === "number" && Number.isFinite(message.tabId)
+      ? message.tabId
+      : null;
+    return replyAsync(async () => {
+      if (tabId === null) return { ok: true, selection: null, rename: null };
+      const now = Date.now();
+      let selection = null;
+      const selEntry = pendingSelectionByTab.get(tabId);
+      if (selEntry) {
+        pendingSelectionByTab.delete(tabId);
+        if (now - selEntry.createdAt <= PENDING_TTL_MS) {
+          const tab = await chrome.tabs.get(tabId).catch(() => null);
+          const urlMatches = !selEntry.payload.pageUrl || !tab || !tab.url ||
+            stripHash(tab.url) === stripHash(selEntry.payload.pageUrl);
+          if (tab && urlMatches) {
+            selection = selEntry.payload;
+          }
+        }
+      }
+      let rename = null;
+      const renEntry = pendingRenameByTab.get(tabId);
+      if (renEntry) {
+        pendingRenameByTab.delete(tabId);
+        if (now - renEntry.createdAt <= PENDING_TTL_MS) {
+          const tab = await chrome.tabs.get(tabId).catch(() => null);
+          if (tab) rename = renEntry.payload;
+        }
+      }
+      return { ok: true, selection, rename };
+    }, sendResponse);
+  }
+
   if (message.type === "REORGANIZE_TABS") {
-    return replyAsync(() => TabOrganizer.reorganizeWindow(message.windowId), sendResponse);
+    const winId = resolveSenderWindowId(sender, message);
+    return replyAsync(() => TabOrganizer.reorganizeWindow(winId ?? undefined), sendResponse);
   }
 
   if (message.type === "UNDO_REORGANIZE") {
-    return replyAsync(() => TabOrganizer.undoReorganize(message.windowId), sendResponse);
+    const winId = resolveSenderWindowId(sender, message);
+    return replyAsync(() => TabOrganizer.undoReorganize(winId ?? undefined), sendResponse);
   }
 
   if (message.type === "RESET_TAB_TITLES") {
-    return replyAsync(() => TabOrganizer.resetTabTitles(message.windowId), sendResponse);
+    const winId = resolveSenderWindowId(sender, message);
+    return replyAsync(() => TabOrganizer.resetTabTitles(winId ?? undefined), sendResponse);
   }
 
   if (message.type === "RENAME_TAB") {
-    const targetTabId = typeof message.tabId === "number"
-      ? message.tabId
-      : (sender.tab ? sender.tab.id : undefined);
+    const targetTabId = resolveSenderTabId(sender, message);
     return replyAsync(
-      () => TabOrganizer.renameTab(targetTabId, message.title, message.originalTitle),
+      () => TabOrganizer.renameTab(targetTabId ?? undefined, message.title, message.originalTitle),
       sendResponse
     );
   }
 
   if (message.type === "GET_TAB_TITLE_INFO") {
-    return replyAsync(() => TabOrganizer.getTabTitleInfo(message.tabId), sendResponse);
+    const targetTabId = resolveSenderTabId(sender, message);
+    return replyAsync(() => TabOrganizer.getTabTitleInfo(targetTabId ?? undefined), sendResponse);
   }
 
   if (message.type === "TRIGGER_RENAME_TAB") {
+    if (sender.tab && sender.tab.id) {
+      const p = triggerRenameTab(sender.tab);
+      return replyAsync(() => p, sendResponse);
+    }
     return replyAsync(async () => {
-      if (sender.tab && sender.tab.id) {
-        return triggerRenameTab(sender.tab);
-      }
       const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
       if (active && active.id) return triggerRenameTab(active);
       return { ok: false, error: "No active tab." };
@@ -376,11 +572,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "ASSIGN_TAB_TO_GROUP") {
-    return replyAsync(() => TabOrganizer.assignTabToGroup(message), sendResponse);
+    const tabId = resolveSenderTabId(sender, message);
+    const windowId = resolveSenderWindowId(sender, message);
+    return replyAsync(
+      () => TabOrganizer.assignTabToGroup({
+        ...message,
+        tabId: tabId ?? undefined,
+        windowId: windowId ?? undefined,
+      }),
+      sendResponse
+    );
   }
 
   if (message.type === "CREATE_TAB_IN_GROUP") {
-    return replyAsync(() => TabOrganizer.createTabInGroup(message), sendResponse);
+    const windowId = resolveSenderWindowId(sender, message);
+    return replyAsync(
+      () => TabOrganizer.createTabInGroup({ ...message, windowId: windowId ?? undefined }),
+      sendResponse
+    );
   }
 
   if (message.type === "TRIGGER_SPOTLIGHT") {
@@ -402,31 +611,30 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "SPOTLIGHT_QUERY") {
+    const currentWindowId = resolveSenderWindowId(sender, message);
+    const currentTabId = resolveSenderTabId(sender, message);
     return replyAsync(() => Spotlight.querySpotlight({
       query: message.query || "",
       scope: message.scope || "all",
-      currentWindowId: sender.tab
-        ? sender.tab.windowId
-        : (typeof message.windowId === "number" ? message.windowId : null),
-      currentTabId: sender.tab
-        ? sender.tab.id
-        : (typeof message.tabId === "number" ? message.tabId : null),
+      currentWindowId,
+      currentTabId,
     }), sendResponse);
   }
 
   if (message.type === "SPOTLIGHT_OPEN") {
-    const winId = sender.tab ? sender.tab.windowId : (typeof message.windowId === "number" ? message.windowId : null);
+    const winId = resolveSenderWindowId(sender, message);
     return replyAsync(() => Spotlight.openSpotlightResult(message.item, winId), sendResponse);
   }
 
   if (message.type === "SPOTLIGHT_PREPARE_OPEN") {
+    const resolvedWinId = resolveSenderWindowId(sender, message);
+    const resolvedTabId = resolveSenderTabId(sender, message);
+    const fromExtPage = isExtensionPageSender(sender);
     return replyAsync(async () => {
       const item = message.item;
-      const winId = sender.tab
-        ? sender.tab.windowId
-        : (typeof message.windowId === "number"
-          ? message.windowId
-          : (await chrome.windows.getLastFocused()).id);
+      const winId = resolvedWinId !== null
+        ? resolvedWinId
+        : (await chrome.windows.getLastFocused()).id;
       // Already-open tab: switch immediately, no group picker needed.
       if (!item || item.kind === "tab") {
         const res = await Spotlight.openSpotlightResult(item, winId);
@@ -438,9 +646,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         const dest = Spotlight.resolveItemDestination(item);
         if (dest) {
           const groups = await TabOrganizer.getGroupsForWindow(winId);
-          const prevGroupId = sender.tab && sender.tab.groupId !== undefined
-            ? sender.tab.groupId
-            : TabOrganizer.tabGroupIdNone();
+          let prevGroupId = TabOrganizer.tabGroupIdNone();
+          if (!fromExtPage && sender.tab && sender.tab.groupId !== undefined) {
+            prevGroupId = sender.tab.groupId;
+          } else if (resolvedTabId !== null) {
+            const targetTab = await chrome.tabs.get(resolvedTabId).catch(() => null);
+            if (targetTab && targetTab.groupId !== undefined) prevGroupId = targetTab.groupId;
+          }
           return {
             needsGroupPicker: true,
             windowId: winId,
@@ -456,9 +668,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === "OPEN_MOVE_TAB_PICKER") {
+    const winId = resolveSenderWindowId(sender, message);
     return replyAsync(async () => {
-      const query = typeof message.windowId === "number"
-        ? { active: true, windowId: message.windowId }
+      const query = typeof winId === "number"
+        ? { active: true, windowId: winId }
         : { active: true, lastFocusedWindow: true };
       const [active] = await chrome.tabs.query(query);
       if (!active || !active.id) return { ok: false, error: "No active tab." };
@@ -469,20 +682,20 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (!sender.tab) return;
 
+  if (message.type === "DIA_PDF_TAB") {
+    markPdfTab(sender.tab.id);
+    return;
+  }
+
   if (message.type === "TEXT_SELECTED") {
-    const handleTextSelected = () => {
-      if (!message.manual && panelOpenMode === "manual") return;
-      message.pageUrl = sender.tab.url;
-      message.pageTitle = sender.tab.title;
-      chrome.sidePanel.open({ tabId: sender.tab.id }).then(() => {
-        relay({ ...message, relayed: true });
-      }).catch(() => {});
-    };
-    if (bgSettingsLoaded) {
-      handleTextSelected();
-    } else {
-      bgSettingsReady.then(handleTextSelected).catch(() => {});
-    }
+    if (!message.manual && bgSettingsLoaded && panelOpenMode === "manual") return;
+    openSidePanelWithSelection(sender.tab, {
+      text: message.text,
+      xpath: message.xpath,
+      pageUrl: sender.tab.url,
+      pageTitle: sender.tab.title,
+      manual: !!message.manual,
+    });
     return;
   }
 
@@ -492,6 +705,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     message.type === "INPUT_SUBMIT" ||
     message.type === "CAPTURE_END"
   ) {
-    relay({ ...message, relayed: true });
+    relay({ ...message, tabId: sender.tab.id, relayed: true });
   }
 });

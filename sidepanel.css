@@ -39,7 +39,8 @@ header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  gap: 4px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent);
@@ -48,6 +49,7 @@ header {
 .header-actions {
   display: flex;
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .header-actions button {
@@ -55,8 +57,9 @@ header {
   border: none;
   color: var(--text-muted);
   cursor: pointer;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
   border-radius: 9px;
   display: flex;
   align-items: center;
@@ -488,7 +491,8 @@ header { justify-content: space-between; }
 .header-left {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
 }
 
 .icon-btn {
@@ -496,8 +500,9 @@ header { justify-content: space-between; }
   border: 1px solid var(--border);
   color: var(--text-muted);
   cursor: pointer;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
   border-radius: 9px;
   display: inline-flex;
   align-items: center;
@@ -516,9 +521,11 @@ header { justify-content: space-between; }
 .reorganize-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 11px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  flex-shrink: 0;
+  white-space: nowrap;
   border-radius: 9px;
   border: 1px solid rgba(108, 140, 255, 0.3);
   background: var(--accent-soft);
@@ -528,6 +535,35 @@ header { justify-content: space-between; }
   font-family: inherit;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, transform 0.1s, opacity 0.15s;
+}
+
+@media (max-width: 352px) {
+  header {
+    padding: 8px 6px;
+    gap: 2px;
+  }
+  .header-left {
+    gap: 2px;
+  }
+  .reorganize-btn {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .icon-btn,
+  .header-actions button {
+    width: 26px;
+    height: 26px;
+  }
+  .header-actions {
+    gap: 0;
+  }
+}
+
+@media (max-width: 312px) {
+  header {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
 }
 
 .reorganize-btn:hover {

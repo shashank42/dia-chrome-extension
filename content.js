@@ -57,8 +57,9 @@ function isKeywordSelection(text) {
 
 function shouldAutoOpenPanel(text, inInput) {
   if (panelOpenMode === "manual") return false;
+  if (inInput) return false;
   if (panelOpenMode === "keywords") {
-    return !inInput && isKeywordSelection(text);
+    return isKeywordSelection(text);
   }
   // "text" mode: any highlight >= 2 chars
   return text.length >= 2;
@@ -70,6 +71,9 @@ function shouldAutoOpenPanel(text, inInput) {
 // loop or flood Chrome's IPC channel.
 
 if (window === window.top) {
+  if (document.contentType === "application/pdf") {
+    safeSendMessage({ type: "DIA_PDF_TAB" });
+  }
   let customTitle = null;
   let customTitleUrl = null;
   let originalDocTitle = null;
@@ -1560,6 +1564,14 @@ function getXPath(node) {
   return "/" + parts.join("/");
 }
 
+function deepActiveElement() {
+  let el = document.activeElement;
+  while (el && el.shadowRoot && el.shadowRoot.activeElement) {
+    el = el.shadowRoot.activeElement;
+  }
+  return el;
+}
+
 function isInputLike(el) {
   if (!el || !el.nodeName) return false;
   const tag = el.nodeName.toLowerCase();
@@ -1567,9 +1579,10 @@ function isInputLike(el) {
 }
 
 function isInsideInput(node) {
+  if (document.designMode === "on") return true;
   if (!node) return false;
   if (node.nodeType === Node.TEXT_NODE) node = node.parentNode;
-  for (let n = node; n && n !== document.body; ) {
+  for (let n = node; n; ) {
     if (n.nodeType === Node.ELEMENT_NODE && isInputLike(n)) return true;
     const parent = n.parentNode;
     if (parent) {
@@ -1583,7 +1596,20 @@ function isInsideInput(node) {
   return false;
 }
 
-function selectionIsInInput(selection) {
+function selectionIsInInput(selection, eventTarget, startedInInput) {
+  if (document.designMode === "on") return true;
+  if (startedInInput || isInsideInput(eventTarget)) return true;
+  const active = deepActiveElement();
+  if (active && isInputLike(active)) {
+    const tag = active.nodeName.toLowerCase();
+    if (tag === "input" || tag === "textarea") {
+      try {
+        if (typeof active.selectionStart === "number" && active.selectionStart !== active.selectionEnd) {
+          return true;
+        }
+      } catch (_) {}
+    }
+  }
   if (!selection || selection.rangeCount === 0) return false;
   const anchor = selection.anchorNode;
   const focus = selection.focusNode;
@@ -1592,7 +1618,6 @@ function selectionIsInInput(selection) {
     const common = selection.getRangeAt(0).commonAncestorContainer;
     if (isInsideInput(common)) return true;
   } catch (_) {}
-  const active = document.activeElement;
   if (active && isInputLike(active)) {
     if (anchor && active.contains(anchor)) return true;
     if (focus && active.contains(focus)) return true;
@@ -1602,8 +1627,12 @@ function selectionIsInInput(selection) {
 
 let debounceTimer = null;
 let captureMode = false;
+let lastMouseDownInInput = false;
 
-document.addEventListener("mouseup", () => {
+document.addEventListener("mouseup", (e) => {
+  const upTarget = e && e.composedPath ? e.composedPath()[0] : (e && e.target);
+  const startedInInput = lastMouseDownInInput;
+  lastMouseDownInInput = false;
   clearTimeout(debounceTimer);
   debounceTimer = setTimeout(async () => {
     await contentSettingsReady;
@@ -1611,7 +1640,7 @@ document.addEventListener("mouseup", () => {
     const text = selection.toString().trim();
     if (text.length < 2) return;
 
-    const inInput = selectionIsInInput(selection);
+    const inInput = selectionIsInInput(selection, upTarget, startedInInput);
     if (!shouldAutoOpenPanel(text, inInput)) return;
 
     let xpath = "";
@@ -1626,12 +1655,14 @@ document.addEventListener("mouseup", () => {
       manual: false,
     });
 
-    const focusInInput = isInputLike(document.activeElement);
+    const focusInInput = isInputLike(deepActiveElement());
     if (!inInput && !focusInInput) captureMode = true;
   }, 150);
 });
 
-document.addEventListener("mousedown", () => {
+document.addEventListener("mousedown", (e) => {
+  const downTarget = e && e.composedPath ? e.composedPath()[0] : (e && e.target);
+  lastMouseDownInInput = isInsideInput(downTarget);
   if (captureMode) {
     captureMode = false;
     safeSendMessage({ type: "CAPTURE_END" });

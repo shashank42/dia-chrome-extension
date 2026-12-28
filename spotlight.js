@@ -227,13 +227,16 @@
     // 3. Recently Closed Tabs
     const closedTabs = [];
     if (scope === "all" || scope === "history") {
+      const seenClosed = new Set();
       for (const sess of recentlyClosed || []) {
         const t = sess.tab;
         if (!t || !t.url || /^chrome(-extension)?:/i.test(t.url)) continue;
-        if (openUrlSet.has(normalizeUrlForDedup(t.url))) continue;
+        const norm = normalizeUrlForDedup(t.url);
+        if (openUrlSet.has(norm) || seenClosed.has(norm)) continue;
         const title = t.title || formatDisplayUrl(t.url);
         const s = scoreMatch(tokens, { title, url: t.url });
         if (s <= 0) continue;
+        seenClosed.add(norm);
 
         closedTabs.push({
           kind: "closed",
@@ -249,6 +252,14 @@
       closedTabs.sort((a, b) => b._score - a._score || b.lastModified - a.lastModified);
     }
 
+    const tabCap = scope === "tabs" ? 25 : (q ? 10 : 8);
+    const devCap = scope === "devices" ? 25 : (q ? 6 : 5);
+    const closedCap = scope === "history" ? 8 : (q ? 4 : 3);
+    const histCap = scope === "history" ? 25 : (q ? 8 : 5);
+
+    const shownClosed = closedTabs.slice(0, closedCap);
+    const shownClosedUrlSet = new Set(shownClosed.map((c) => normalizeUrlForDedup(c.url)));
+
     // 4. Browsing History
     const history = [];
     if (scope === "all" || scope === "history") {
@@ -257,7 +268,7 @@
         const url = h.url || "";
         if (!url || /^chrome(-extension)?:/i.test(url)) continue;
         const norm = normalizeUrlForDedup(url);
-        if (openUrlSet.has(norm) || seenHistory.has(norm)) continue;
+        if (openUrlSet.has(norm) || shownClosedUrlSet.has(norm) || seenHistory.has(norm)) continue;
         seenHistory.add(norm);
 
         const title = h.title || formatDisplayUrl(url);
@@ -277,11 +288,6 @@
       history.sort((a, b) => b._score - a._score || b.lastVisitTime - a.lastVisitTime);
     }
 
-    const tabCap = scope === "tabs" ? 25 : (q ? 10 : 8);
-    const devCap = scope === "devices" ? 25 : (q ? 6 : 5);
-    const closedCap = scope === "history" ? 8 : (q ? 4 : 3);
-    const histCap = scope === "history" ? 25 : (q ? 8 : 5);
-
     return {
       ok: true,
       query: q,
@@ -292,7 +298,7 @@
       },
       openTabs: openTabs.slice(0, tabCap).map(({ _score, ...r }) => r),
       otherDevices: otherDevices.slice(0, devCap).map(({ _score, ...r }) => r),
-      recentlyClosed: closedTabs.slice(0, closedCap).map(({ _score, ...r }) => r),
+      recentlyClosed: shownClosed.map(({ _score, ...r }) => r),
       history: history.slice(0, histCap).map(({ _score, ...r }) => r),
     };
   }
