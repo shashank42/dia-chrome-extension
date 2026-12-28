@@ -26,7 +26,7 @@ To provide the service, Dia processes the following:
   for billing and capacity planning; we do not sell your data.
 - **Tab organization (only when you use it)** — When you click **Reorganize**
   (or turn on **Auto-name new tab groups**, which is **off by default**), Dia
-  sends open tab titles and stripped page addresses (**host and path only —
+  sends open tab titles, tab group names, and stripped page addresses (**host and path only —
   never query strings or URL fragments/hashes**) to Dia's backend and
   OpenRouter to generate group and tab names. Tab-organization requests are
   **not** stored in your conversation history, journal, or daily digest emails;
@@ -42,8 +42,11 @@ To provide the service, Dia processes the following:
   markers, and Reorganize undo snapshots are stored locally in your browser
   (`chrome.storage.local`).
 - **Usage counts** — We keep per-device and per-account counters to enforce the
-  free-lookup limit, rate limits, and your plan.
-- **Analytics** — Dia uses Mixpanel to record anonymous product-usage events
+  free-lookup limit, rate limits, and your plan, plus daily request counts per
+  IP address to prevent abuse.
+- **Feedback** — If you send feedback, we store your rating and message with your
+  account or device id.
+- **Analytics** — Dia uses Mixpanel to record product-usage events
   (e.g. app opened, query sent, answer received, tabs reorganized, paywall
   shown). These events contain counts, sizes, and timings only — **never** your
   highlighted text, questions, tab titles, URLs, or responses. A random device

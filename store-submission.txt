@@ -60,7 +60,7 @@ scripting
 Injects Dia's text-selection listener, in-page overlays (tab rename, tab group picker, Spotlight search), and custom tab title updates — including on tabs already open when Dia is installed or updated.
 
 tabs
-Switches between tabs via shortcuts, reads open tab titles and addresses to power Spotlight open-tab search and user-triggered tab reorganization (sending only stripped host + path, never query strings or hashes), and restores custom tab titles on reload.
+Switches between tabs via shortcuts, reads open tab titles and addresses to power Spotlight open-tab search and user-triggered tab reorganization (for tab organization it sends only stripped host + path, never query strings or hashes), and restores custom tab titles on reload.
 
 Host permission (<all_urls>)
 Dia works on any site the user reads on, so it needs to run its text-selection listener and in-page overlays across webpages, and connect to Dia's backend to return lookups and user-triggered tab-grouping plans.
@@ -94,14 +94,15 @@ Check these categories:
   sign-in and daily digest emails)
 • Authentication information — session token / sign-in state
 • Website content — highlighted text and question sent to Dia's backend for
-  lookups; open tab titles sent only when the user clicks Reorganize or
+  lookups; feedback rating and message if the user sends one; open tab
+  titles and tab group names sent only when the user clicks Reorganize or
   explicitly opts into auto-naming new tab groups
 • Web history — source page URL/title accompanying a lookup (stored up to 7
   days for the user's journal and daily digest); stripped open-tab host + path
   (never query strings or hashes, never stored in history/digest) sent only
   when the user clicks Reorganize or opts into auto-naming; optional local-only
   browsing history and synced-device search never leaves the browser
-• User activity — anonymous, content-free product-usage events (Mixpanel:
+• User activity — content-free product-usage events (Mixpanel:
   counts, sizes, and timings only — never text, URLs, or tab titles)
 
 Certifications (check all three):

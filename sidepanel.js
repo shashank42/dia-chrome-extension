@@ -553,7 +553,7 @@ reorganizeBtn?.addEventListener("click", async () => {
       authStatus.textContent = "Sign in to reorganize tabs.";
     } else if (res && res.paywall) {
       hideReorganizeBanner();
-      Analytics.track("paywall_shown", { reason: "reorganize_free_limit", info: res.info || {} });
+      Analytics.track("paywall_shown", { reason: "reorganize_free_limit" });
       showPaywall();
     } else {
       showReorganizeBanner((res && res.error) || "Could not reorganize tabs.", { error: true });
@@ -966,7 +966,7 @@ authVerifyBtn?.addEventListener("click", async () => {
   try {
     const data = await DiaAPI.verifyCode(email, code);
     account = data.user || null;
-    if (account && account.id) Analytics.identify(account.id, { email: account.email, plan: account.plan });
+    if (account && account.id) Analytics.identify(account.id, { plan: account.plan });
     Analytics.track("signed_in", { plan: account ? account.plan : "free" });
     updateAccountUI();
     hide(authModal);
