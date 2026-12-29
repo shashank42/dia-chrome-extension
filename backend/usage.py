@@ -14,7 +14,7 @@ def _today() -> str:
 
 
 async def get_plan(user_id: str | None, db) -> str:
-    """"pro" if the user has ANY active/trialing/past_due subscription, else "free".
+    """"pro" if the user has ANY non-revoked active/trialing/past_due subscription, else "free".
 
     Existence check over all rows (not just the latest by updated_at) so a
     more-recently-touched canceled row can't mask a still-active one. past_due
@@ -25,7 +25,8 @@ async def get_plan(user_id: str | None, db) -> str:
         return "free"
     cursor = await db.execute(
         "SELECT 1 FROM subscriptions WHERE user_id = ? "
-        "AND status IN ('active', 'trialing', 'past_due') LIMIT 1",
+        "AND status IN ('active', 'trialing', 'past_due') "
+        "AND COALESCE(access_revoked, 0) = 0 LIMIT 1",
         (user_id,),
     )
     return "pro" if await cursor.fetchone() else "free"

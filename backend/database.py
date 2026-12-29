@@ -40,11 +40,60 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     price_id TEXT,
     current_period_end TEXT,
     trial_end TEXT,
+    last_event_at TEXT,
+    last_event_type TEXT,
+    latest_paid_transaction_id TEXT,
+    latest_paid_at TEXT,
+    access_revoked INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (user_id) REFERENCES users(id)
 );
 CREATE INDEX IF NOT EXISTS idx_subscriptions_user ON subscriptions(user_id);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_customer ON subscriptions(paddle_customer_id);
+
+-- Idempotency log for verified Paddle webhook events (committed atomically
+-- with the event's state change).
+CREATE TABLE IF NOT EXISTS paddle_events (
+    event_id TEXT PRIMARY KEY,
+    event_type TEXT NOT NULL,
+    occurred_at TEXT,
+    processed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Paid Paddle transactions tied to subscriptions (used to identify the latest
+-- paid transaction and its amount when evaluating refund/chargeback adjustments).
+CREATE TABLE IF NOT EXISTS paddle_transactions (
+    paddle_transaction_id TEXT PRIMARY KEY,
+    paddle_subscription_id TEXT,
+    paddle_customer_id TEXT,
+    amount_total INTEGER,
+    currency_code TEXT,
+    paid_at TEXT,
+    status TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_paddle_transactions_sub ON paddle_transactions(paddle_subscription_id);
+
+-- Paddle refund/chargeback/credit adjustments tracked with occurred_at ordering.
+CREATE TABLE IF NOT EXISTS paddle_adjustments (
+    paddle_adjustment_id TEXT PRIMARY KEY,
+    paddle_transaction_id TEXT NOT NULL,
+    paddle_subscription_id TEXT,
+    action TEXT NOT NULL,
+    adj_type TEXT,
+    status TEXT,
+    amount_total INTEGER,
+    currency_code TEXT,
+    has_partial_item INTEGER NOT NULL DEFAULT 0,
+    last_event_at TEXT,
+    last_event_type TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_paddle_adjustments_txn ON paddle_adjustments(paddle_transaction_id);
+CREATE INDEX IF NOT EXISTS idx_paddle_adjustments_sub ON paddle_adjustments(paddle_subscription_id);
 
 CREATE TABLE IF NOT EXISTS usage_daily (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -175,6 +224,18 @@ async def init_db() -> None:
         lcols = {row[1] for row in await cursor.fetchall()}
         if "purpose" not in lcols:
             await db.execute("ALTER TABLE llm_usage ADD COLUMN purpose TEXT NOT NULL DEFAULT 'chat'")
+        cursor = await db.execute("PRAGMA table_info(subscriptions)")
+        scols = {row[1] for row in await cursor.fetchall()}
+        if "last_event_at" not in scols:
+            await db.execute("ALTER TABLE subscriptions ADD COLUMN last_event_at TEXT")
+        if "last_event_type" not in scols:
+            await db.execute("ALTER TABLE subscriptions ADD COLUMN last_event_type TEXT")
+        if "latest_paid_transaction_id" not in scols:
+            await db.execute("ALTER TABLE subscriptions ADD COLUMN latest_paid_transaction_id TEXT")
+        if "latest_paid_at" not in scols:
+            await db.execute("ALTER TABLE subscriptions ADD COLUMN latest_paid_at TEXT")
+        if "access_revoked" not in scols:
+            await db.execute("ALTER TABLE subscriptions ADD COLUMN access_revoked INTEGER NOT NULL DEFAULT 0")
         await db.commit()
 
 
