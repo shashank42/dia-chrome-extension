@@ -794,6 +794,28 @@ class PaddleWebhookFullFlowTests(unittest.IsolatedAsyncioTestCase):
 
     # --- 11. Additive migration on pre-existing live DB + rollback safety ---
 
+    async def test_other_products_on_the_same_paddle_account_give_nothing(self):
+        orig = settings.paddle_product_id, settings.paddle_price_id
+        settings.paddle_product_id, settings.paddle_price_id = "pro_dia", "pri_dia"
+        try:
+            for product, plan in (("pro_other", "free"), ("pro_dia", "pro")):
+                data = make_sub_data(sub_id=f"sub_{product}", customer_id=f"ctm_{product}")
+                data["items"] = [{"price": {"id": f"pri_of_{product}", "product_id": product}}]
+                data["custom_data"] = {"email": f"{product}@example.com"}
+                resp = await self.post_signed(make_event(f"evt_{product}", "subscription.activated", "2026-05-01T00:00:00Z", data))
+                self.assertEqual((resp.status_code, resp.json()), (200, {"ok": True}))
+                self.assertEqual(len(self.db_fetchall("SELECT 1 FROM subscriptions WHERE paddle_subscription_id = ?",
+                                                      (f"sub_{product}",))), 1 if plan == "pro" else 0)
+            self.assertIsNone(self.db_fetchone("SELECT 1 FROM users WHERE email = 'pro_other@example.com'"))
+            self.assertEqual(await self.get_plan_via_api("pro_dia@example.com"), "pro")
+            # A subscription we already hold is still followed, whatever product its event names.
+            data = make_sub_data(sub_id="sub_pro_dia", customer_id="ctm_pro_dia", status="canceled")
+            data["items"] = [{"price": {"id": "pri_new", "product_id": "pro_new"}}]
+            await self.post_signed(make_event("evt_cancel_dia", "subscription.canceled", "2026-05-02T00:00:00Z", data))
+            self.assertEqual(await self.get_plan_via_api("pro_dia@example.com"), "free")
+        finally:
+            settings.paddle_product_id, settings.paddle_price_id = orig
+
     async def test_live_migration_and_rollback_safety(self):
         legacy_db = os.path.join(self._tmpdir.name, "legacy.db")
         conn = sqlite3.connect(legacy_db)

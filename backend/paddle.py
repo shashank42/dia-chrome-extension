@@ -223,6 +223,26 @@ def verify_signature(raw_body: bytes, signature_header: str, secret: str) -> boo
     return hmac.compare_digest(expected, h1)
 
 
+async def _is_for_dia(db, data: dict) -> bool:
+    """The Paddle account sells other products too and sends every event to every destination.
+
+    False only when the event names its products and none is Dia's, and the subscription is not one we already hold.
+    """
+    ours = {i for i in (settings.paddle_product_id, settings.paddle_price_id) if i}
+    named: set[str] = set()
+    for item in data.get("items") if isinstance(data.get("items"), list) else []:
+        price = item.get("price") if isinstance(item, dict) else None
+        if isinstance(price, dict):
+            named.update(str(price[k]) for k in ("id", "product_id") if price.get(k))
+    if not ours or not named or ours & named:
+        return True
+    cur = await db.execute(
+        "SELECT 1 FROM subscriptions WHERE paddle_subscription_id IN (?, ?)",
+        (str(data.get("id") or ""), str(data.get("subscription_id") or "")),
+    )
+    return await cur.fetchone() is not None
+
+
 @router.post("/webhooks/paddle")
 async def paddle_webhook(request: Request):
     raw = await request.body()
@@ -269,6 +289,10 @@ async def paddle_webhook(request: Request):
             if await cur.fetchone():
                 logger.info("Duplicate Paddle event skipped: %s (%s)", event_id, event_type)
                 return {"ok": True}
+
+        if not await _is_for_dia(db, data):
+            logger.info("Paddle %s is for another product: ignored", event_type)
+            return {"ok": True}
 
         # Fetch customer email outside BEGIN IMMEDIATE so SQLite write locks are
         # never held across network I/O.

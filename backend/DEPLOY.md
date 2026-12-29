@@ -38,7 +38,9 @@ existing naturaldevs.com nginx, exposed at `https://www.naturaldevs.com/dia-api`
    - verify: `curl https://www.naturaldevs.com/dia-api/health`
 4. **Paddle webhook** — in the Paddle dashboard create a Notification
    destination → URL `https://www.naturaldevs.com/dia-api/webhooks/paddle`,
-   subscribe to `subscription.*` + `transaction.completed`. Copy its **signing
+   subscribe to `subscription.*`, `transaction.completed`, `adjustment.created` and
+   `adjustment.updated`. (The Paddle account sells other products too: events that
+   name none of Dia's `PADDLE_PRODUCT_ID` / `PADDLE_PRICE_ID` are ignored.) Copy its **signing
    secret** into `deploy/secrets.env` as `PADDLE_WEBHOOK_SECRET=` and re-run
    `./deploy-backend.sh`. **The webhook is fail-closed**: until the secret is
    set it rejects every event with `503`, so no subscriptions are recorded and
