@@ -8,6 +8,7 @@ email + a client device_id used for free-tier carry-forward.
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import secrets
@@ -28,6 +29,7 @@ logger = logging.getLogger("dia.auth")
 
 # Abuse limits for the email-code flow.
 _MAX_CODES_PER_HOUR = 5      # per email — caps email-bombing / Resend spend
+_MAX_CODES_PER_IP_HOUR = 15  # per internet address, whatever the emails: a script can't mail thousands
 _MAX_VERIFY_ATTEMPTS = 5     # per live code — caps online brute force
 
 
@@ -102,8 +104,17 @@ async def _account_state(user_id: str | None, device_id: str | None, email: str,
     }
 
 
+def _ip_key(request: Request) -> str | None:
+    """The caller's address from nginx (X-Real-IP). IPv6 counts per /64: one home or phone owns all of it."""
+    try:
+        ip = ipaddress.ip_address((request.headers.get("x-real-ip") or "").strip())
+    except ValueError:
+        return None
+    return f"code:{ipaddress.ip_network((ip, 64), strict=False) if ip.version == 6 else ip}"
+
+
 @router.post("/auth/send-code")
-async def send_code(req: SendCodeRequest):
+async def send_code(req: SendCodeRequest, request: Request):
     email = req.email.strip().lower()
     if not email or "@" not in email:
         raise HTTPException(status_code=400, detail="Invalid email")
@@ -118,6 +129,19 @@ async def send_code(req: SendCodeRequest):
         )
         if (await cursor.fetchone())["n"] >= _MAX_CODES_PER_HOUR:
             raise HTTPException(status_code=429, detail="Too many codes requested. Try again later.")
+
+        # One statement, so requests arriving together can't slip past the limit. Kept in ip_daily, one row per hour.
+        ip_key = _ip_key(request)
+        if ip_key:
+            hour = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H")
+            cursor = await db.execute(
+                "INSERT INTO ip_daily (ip, date, count) VALUES (?, ?, 1) "
+                "ON CONFLICT(ip, date) DO UPDATE SET count = count + 1 WHERE count < ?",
+                (ip_key, hour, _MAX_CODES_PER_IP_HOUR),
+            )
+            if cursor.rowcount == 0:
+                logger.warning("send-code: address limit reached")
+                raise HTTPException(status_code=429, detail="Too many codes requested. Try again later.")
 
         # Keep only one live code per email — invalidate prior unused ones.
         await db.execute("UPDATE auth_codes SET used = 1 WHERE email = ? AND used = 0", (email,))
